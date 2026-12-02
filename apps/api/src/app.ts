@@ -26,7 +26,8 @@ export interface AppOptions {
   storage: Storage;
   logger?: boolean;
   /** Set when running behind a reverse proxy so rate limits see the real client IP. */
-  trustProxy?: boolean;
+  trustProxy?: false | number;
+  metricsEnabled?: boolean;
   rateLimit?: Partial<RateLimitOptions>;
   /** Bearer token required by GET /metrics; when empty the endpoint is public. */
   metricsToken?: string | null;
@@ -70,7 +71,12 @@ declare module "@fastify/jwt" {
 }
 
 export async function buildApp(opts: AppOptions) {
-  const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false });
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    // Trust exactly N proxy hops: the client IP is the address the outermost trusted proxy saw.
+    // (A plain number is not honored by this Fastify version, so pass a hop-count function.)
+    trustProxy: opts.trustProxy ? (_addr: string, hop: number) => hop < (opts.trustProxy as number) : false,
+  });
   app.decorate("db", opts.db);
   app.decorate("fetchFeed", opts.fetchFeed);
   app.decorate("storage", opts.storage);
@@ -141,7 +147,7 @@ export async function buildApp(opts: AppOptions) {
   });
 
   app.get("/health", async () => ({ ok: true }));
-  await app.register(metricsRoutes, { token: opts.metricsToken || null, costPerAudioMinute: opts.costPerAudioMinute ?? 0.006 });
+  if (opts.metricsEnabled ?? true) await app.register(metricsRoutes, { token: opts.metricsToken || null, costPerAudioMinute: opts.costPerAudioMinute ?? 0.006 });
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(podcastRoutes, { prefix: "/podcasts" });
   await app.register(episodeRoutes, { prefix: "/episodes" });

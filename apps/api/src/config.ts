@@ -9,7 +9,8 @@ export interface Config {
   transcribe: { apiKey: string | null; baseUrl: string; model: string };
   llm: { apiKey: string | null; baseUrl: string; model: string };
   storageDir: string;
-  trustProxy: boolean;
+  trustProxy: false | number;
+  metricsEnabled: boolean;
   metricsToken: string | null;
   costPerAudioMinute: number;
 }
@@ -39,7 +40,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       baseUrl: env.LLM_BASE_URL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "https://api.openai.com/v1" : GROQ_URL),
       model: env.LLM_MODEL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "gpt-4o-mini" : "openai/gpt-oss-120b"),
     },
-    trustProxy: env.TRUST_PROXY === "true",
+    // Number of trusted proxy hops in front of the API; never trust every hop (spoofable X-Forwarded-For).
+    trustProxy: env.TRUST_PROXY === "true" ? 1 : Number(env.TRUST_PROXY) > 0 ? Number(env.TRUST_PROXY) : false,
+    // In production /metrics is only served behind METRICS_TOKEN.
+    metricsEnabled: !production || Boolean(env.METRICS_TOKEN),
     metricsToken: env.METRICS_TOKEN || null,
     costPerAudioMinute: Number(env.COST_PER_AUDIO_MINUTE ?? 0.006),
     // Default: <repo>/storage (this file lives in apps/api/src).

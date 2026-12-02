@@ -49,12 +49,12 @@ Next.js (Vercel) ──► Fastify API ──► PostgreSQL
 
 | Metric | Value |
 |---|---|
-| Episodes transcribed | TBD |
-| Audio minutes processed | TBD |
-| Average / p95 processing time per episode | TBD / TBD |
-| Speed vs real time (audio min ÷ processing min) | TBD× |
-| Estimated cost per hour of audio | TBD (default rate $0.006/min ≈ $0.36/h) |
-| Clips generated / per episode | TBD |
+| Episodes transcribed | 1 (first real run, NPR News Now) |
+| Audio minutes processed | 5.08 |
+| Transcription time per episode | 5.2 s for 5 min of audio (Groq whisper-large-v3-turbo) |
+| Speed vs real time | ~59× faster than real time; highlights + 4 clips cut in 9 s more |
+| Cost | $0 on Groq free tier (paid OpenAI Whisper would be ≈ $0.36 per audio hour) |
+| Clips per episode | 4 (30–47 s, scores 8–9) |
 | Lighthouse (feed page) | TBD |
 
 ## 7. What I would do next

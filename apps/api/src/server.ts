@@ -15,6 +15,7 @@ const app = await buildApp({
   fetchFeed,
   storage: localStorage(config.storageDir),
   trustProxy: config.trustProxy,
+  metricsEnabled: config.metricsEnabled,
   metricsToken: config.metricsToken,
   costPerAudioMinute: config.costPerAudioMinute,
   logger: true,

@@ -55,7 +55,8 @@ Configuration is read from environment variables. Each one has a default for loc
 | `STORAGE_DIR` | `<repo>/storage` | Where cut clips are stored (git-ignored) |
 | `METRICS_TOKEN` | — | When set, `GET /metrics` requires `Authorization: Bearer <token>`; otherwise it is public |
 | `COST_PER_AUDIO_MINUTE` | `0.006` | USD per transcribed minute, used for the cost estimate in `/metrics` |
-| `TRUST_PROXY` | `false` | Set to `true` behind a reverse proxy so rate limits use the real client IP |
+| `TRUST_PROXY` | unset | Number of reverse-proxy hops in front of the API (usually `1`), so rate limits use the real client IP. Never set it when the API is reachable directly |
+| `METRICS_TOKEN` (production) | — | Without it, `/metrics` is disabled in production |
 
 Web app variables: `NEXT_PUBLIC_API_URL` (public API address, inlined at build time; default `http://localhost:4000`), `API_URL` (server-side address used by Next.js to render `/c/[id]`; falls back to `NEXT_PUBLIC_API_URL`) and `SITE_URL` / `NEXT_PUBLIC_SITE_URL` (public URL of the web app, for Open Graph links; default `http://localhost:3000`).
 
@@ -156,7 +157,7 @@ Job counts are grouped by type and status; processing time is the transcription 
 Three pieces: the **web** app, the **API + worker** (same image, different command) and **Postgres**.
 
 1. **Postgres**: create a database on Neon or Supabase and copy its connection string into `DATABASE_URL` (use the pooled/direct string with `sslmode=require`).
-2. **API + worker** on Railway or Fly.io from `apps/api/Dockerfile` (build context: repository root). Create two services from the same image: the API (default command, port 4000) and the worker (`node --import tsx src/worker.ts`). Run `node --import tsx src/db/migrate.ts` before each release (Railway pre-deploy command / Fly `release_command`). The API and the worker must share the **same volume** mounted at `STORAGE_DIR` (clips are cut by the worker and served by the API); for several machines, implement the `Storage` interface for S3/R2 first. Set `NODE_ENV=production`, `JWT_SECRET` (32+ chars), `WEB_ORIGIN` (the web URL), `TRUST_PROXY=true`, `METRICS_TOKEN`, and the `TRANSCRIBE_*` / `LLM_*` keys. Production cookies are `Secure`, so the API must be served over HTTPS; for the session cookie to be sent, host the API and the web on the same registrable domain (e.g. `api.example.com` and `example.com`).
+2. **API + worker** on Railway or Fly.io from `apps/api/Dockerfile` (build context: repository root). Create two services from the same image: the API (default command, port 4000) and the worker (`node --import tsx src/worker.ts`). Run `node --import tsx src/db/migrate.ts` before each release (Railway pre-deploy command / Fly `release_command`). The API and the worker must share the **same volume** mounted at `STORAGE_DIR` (clips are cut by the worker and served by the API); for several machines, implement the `Storage` interface for S3/R2 first. Set `NODE_ENV=production`, `JWT_SECRET` (32+ chars), `WEB_ORIGIN` (the web URL), `TRUST_PROXY=1`, `METRICS_TOKEN`, and the `TRANSCRIBE_*` / `LLM_*` keys. Production cookies are `Secure`, so the API must be served over HTTPS; for the session cookie to be sent, host the API and the web on the same registrable domain (e.g. `api.example.com` and `example.com`).
 3. **Web** on Vercel (root directory `apps/web`) or from `apps/web/Dockerfile`. Set `NEXT_PUBLIC_API_URL` (public API URL) and `NEXT_PUBLIC_SITE_URL` (the site URL) **at build time**; `API_URL` is optional (private API address for server rendering).
 
 Whole stack locally with Docker (Postgres, migrations, API, worker, web):

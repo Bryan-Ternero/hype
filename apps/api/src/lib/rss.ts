@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import Parser from "rss-parser";
 
 export class FeedError extends Error {}
@@ -61,20 +61,52 @@ export async function parseFeed(xml: string): Promise<ParsedFeed> {
     title: feed.title,
     description: feed.description ?? null,
     author: itunes?.author ?? null,
-    imageUrl: itunes?.image ?? feed.image?.url ?? null,
-    siteUrl: feed.link ?? null,
+    imageUrl: httpUrlOrNull(itunes?.image ?? feed.image?.url),
+    siteUrl: httpUrlOrNull(feed.link),
     episodes,
   };
 }
 
-function isPrivateAddress(address: string): boolean {
-  if (isIP(address) === 6) {
-    const a = address.toLowerCase();
-    if (a.startsWith("::ffff:")) return isPrivateAddress(a.slice(7));
-    return a === "::1" || a === "::" || a.startsWith("fc") || a.startsWith("fd") || a.startsWith("fe80");
+// Special-purpose ranges (IANA) that must never be fetched on behalf of users.
+const blocked = new BlockList();
+for (const [net, prefix] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15],
+  ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
+] as const) blocked.addSubnet(net, prefix, "ipv4");
+for (const [net, prefix] of [
+  ["::", 128], ["::1", 128], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001:db8::", 32],
+  ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+] as const) blocked.addSubnet(net, prefix, "ipv6");
+
+/** Converts an IPv4-mapped IPv6 address (dotted or hex form) to IPv4, else null. */
+function mappedIPv4(address: string): string | null {
+  // WHATWG URL canonicalizes any spelling (dotted, hex, expanded zeros) to "[::ffff:hhhh:hhhh]".
+  const canonical = new URL(`http://[${address}]/`).hostname;
+  const hex = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/i.exec(canonical);
+  if (!hex) return null;
+  const [hi, lo] = [Number.parseInt(hex[1], 16), Number.parseInt(hex[2], 16)];
+  return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+}
+
+export function isPrivateAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return blocked.check(address, "ipv4");
+  if (family !== 6) return true; // not an IP: refuse
+  const v4 = mappedIPv4(address);
+  if (v4) return blocked.check(v4, "ipv4");
+  return blocked.check(address, "ipv6");
+}
+
+/** Keeps only http(s) links from feed metadata (no javascript:, data:, ...). */
+function httpUrlOrNull(value: string | undefined | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
   }
-  const [x, y] = address.split(".").map(Number);
-  return x === 10 || x === 127 || x === 0 || (x === 169 && y === 254) || (x === 172 && y >= 16 && y <= 31) || (x === 192 && y === 168) || (x === 100 && y >= 64 && y <= 127);
 }
 
 const MAX_FEED_BYTES = 25 * 1024 * 1024; // large shows ship 10MB+ feeds
