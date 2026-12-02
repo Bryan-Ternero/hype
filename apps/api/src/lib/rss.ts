@@ -80,7 +80,7 @@ function isPrivateAddress(address: string): boolean {
 const MAX_FEED_BYTES = 25 * 1024 * 1024; // large shows ship 10MB+ feeds
 
 /** Fetches a public RSS feed with a timeout, a size cap and a basic SSRF guard. */
-async function assertPublicHttpUrl(url: URL): Promise<void> {
+export async function assertPublicHttpUrl(url: URL): Promise<void> {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new FeedError("Could not read RSS feed");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = await lookup(host, { all: true }).catch(() => []);

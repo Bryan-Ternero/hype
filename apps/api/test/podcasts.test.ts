@@ -73,6 +73,7 @@ describe("podcasts", () => {
 
     const detail = await ctx.app.inject({ method: "GET", url: `/podcasts/${id}` });
     expect(detail.json().podcast).toMatchObject({ id, title: "Dev Talks" });
+    expect(detail.json().podcast).not.toHaveProperty("importedBy");
 
     const page1 = await ctx.app.inject({ method: "GET", url: `/podcasts/${id}/episodes?limit=1` });
     expect(page1.json().episodes.map((e: { title: string }) => e.title)).toEqual(["Episode 2: Queues"]);

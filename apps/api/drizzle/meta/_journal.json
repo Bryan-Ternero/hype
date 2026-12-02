@@ -8,6 +8,34 @@
       "when": 1796152642928,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796153524952,
+      "tag": "0001_jobs_transcripts",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796228168743,
+      "tag": "0002_clips",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796228850764,
+      "tag": "0003_social",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796228853715,
+      "tag": "0004_search",
+      "breakpoints": true
     }
   ]
 }

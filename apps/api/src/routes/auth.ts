@@ -28,7 +28,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     });
   }
 
-  app.post("/register", async (req, reply) => {
+  app.post("/register", { config: { rateLimit: app.routeLimit("auth") } }, async (req, reply) => {
     const parsed = credentials.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Invalid input" });
     const { email, password } = parsed.data;
@@ -39,7 +39,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return reply.code(201).send({ user: toPublic(user) });
   });
 
-  app.post("/login", async (req, reply) => {
+  app.post("/login", { config: { rateLimit: app.routeLimit("auth") } }, async (req, reply) => {
     const parsed = credentials.safeParse(req.body);
     if (!parsed.success) return reply.code(401).send({ error: "Invalid email or password" });
     const [user] = await app.db.select().from(users).where(eq(users.email, parsed.data.email)).limit(1);

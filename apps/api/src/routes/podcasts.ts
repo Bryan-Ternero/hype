@@ -1,7 +1,7 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { episodes, podcasts } from "../db/schema.js";
+import { episodes, follows, jobs, podcasts, type JobStatus } from "../db/schema.js";
 import { FeedError } from "../lib/rss.js";
 
 const importBody = z.object({
@@ -16,7 +16,7 @@ const pageQuery = z.object({
 });
 
 export const podcastRoutes: FastifyPluginAsync = async (app) => {
-  app.post("/", { preHandler: app.requireUser }, async (req, reply) => {
+  app.post("/", { preHandler: app.requireUser, config: { rateLimit: app.routeLimit("write") } }, async (req, reply) => {
     const parsed = importBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Invalid input" });
     const { feedUrl } = parsed.data;
@@ -67,7 +67,8 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
       .send({ podcast: result.podcast, episodesImported: feed.episodes.length });
   });
 
-  app.get("/", async () => {
+  app.get("/", async (req) => {
+    const viewerId = await app.optionalUserId(req);
     const rows = await app.db
       .select({
         id: podcasts.id,
@@ -76,6 +77,10 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
         imageUrl: podcasts.imageUrl,
         feedUrl: podcasts.feedUrl,
         episodeCount: sql<number>`count(${episodes.id})::int`,
+        followerCount: sql<number>`(select count(*)::int from "follows" where "follows"."podcast_id" = "podcasts"."id")`,
+        following: viewerId
+          ? sql<boolean>`exists (select 1 from "follows" where "follows"."podcast_id" = "podcasts"."id" and "follows"."user_id" = ${viewerId})`
+          : sql<boolean>`false`,
       })
       .from(podcasts)
       .leftJoin(episodes, eq(episodes.podcastId, podcasts.id))
@@ -84,12 +89,48 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
     return { podcasts: rows };
   });
 
+  const followState = async (podcastId: string, viewerId: string | null) => {
+    const [{ n }] = await app.db.select({ n: sql<number>`count(*)::int` }).from(follows).where(eq(follows.podcastId, podcastId));
+    let following = false;
+    if (viewerId) {
+      const [row] = await app.db
+        .select({ userId: follows.userId })
+        .from(follows)
+        .where(and(eq(follows.podcastId, podcastId), eq(follows.userId, viewerId)))
+        .limit(1);
+      following = !!row;
+    }
+    return { followerCount: n, following };
+  };
+
+  const podcastExists = async (id: string) => {
+    const params = idParams.safeParse({ id });
+    if (!params.success) return null;
+    const [row] = await app.db.select({ id: podcasts.id }).from(podcasts).where(eq(podcasts.id, params.data.id)).limit(1);
+    return row?.id ?? null;
+  };
+
+  app.put<{ Params: { id: string } }>("/:id/follow", { preHandler: app.requireUser }, async (req, reply) => {
+    const podcastId = await podcastExists(req.params.id);
+    if (!podcastId) return reply.code(404).send({ error: "Podcast not found" });
+    await app.db.insert(follows).values({ userId: req.user.sub, podcastId }).onConflictDoNothing();
+    return followState(podcastId, req.user.sub);
+  });
+
+  app.delete<{ Params: { id: string } }>("/:id/follow", { preHandler: app.requireUser }, async (req, reply) => {
+    const podcastId = await podcastExists(req.params.id);
+    if (!podcastId) return reply.code(404).send({ error: "Podcast not found" });
+    await app.db.delete(follows).where(and(eq(follows.userId, req.user.sub), eq(follows.podcastId, podcastId)));
+    return followState(podcastId, req.user.sub);
+  });
+
   app.get("/:id", async (req, reply) => {
     const params = idParams.safeParse(req.params);
     if (!params.success) return reply.code(404).send({ error: "Podcast not found" });
     const [podcast] = await app.db.select().from(podcasts).where(eq(podcasts.id, params.data.id)).limit(1);
     if (!podcast) return reply.code(404).send({ error: "Podcast not found" });
-    return { podcast };
+    const { importedBy: _importedBy, ...publicPodcast } = podcast; // do not expose user ids publicly
+    return { podcast: { ...publicPodcast, ...(await followState(podcast.id, await app.optionalUserId(req))) } };
   });
 
   app.get("/:id/episodes", async (req, reply) => {
@@ -101,8 +142,20 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
     const [podcast] = await app.db.select({ id: podcasts.id }).from(podcasts).where(eq(podcasts.id, params.data.id)).limit(1);
     if (!podcast) return reply.code(404).send({ error: "Podcast not found" });
     const rows = await app.db
-      .select()
+      .select({
+        id: episodes.id,
+        podcastId: episodes.podcastId,
+        guid: episodes.guid,
+        title: episodes.title,
+        description: episodes.description,
+        audioUrl: episodes.audioUrl,
+        durationSec: episodes.durationSec,
+        publishedAt: episodes.publishedAt,
+        createdAt: episodes.createdAt,
+        transcriptStatus: sql<"none" | JobStatus>`coalesce(${jobs.status}, 'none')`,
+      })
       .from(episodes)
+      .leftJoin(jobs, eq(jobs.key, sql`'transcribe:' || ${episodes.id}::text`))
       .where(eq(episodes.podcastId, podcast.id))
       .orderBy(sql`${episodes.publishedAt} desc nulls last`, desc(episodes.createdAt))
       .limit(limit + 1)

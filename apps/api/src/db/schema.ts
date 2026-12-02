@@ -1,4 +1,4 @@
-import { integer, pgTable, text, timestamp, uniqueIndex, uuid, index } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -39,4 +39,108 @@ export const episodes = pgTable(
     uniqueIndex("episodes_podcast_guid_idx").on(t.podcastId, t.guid),
     index("episodes_podcast_published_idx").on(t.podcastId, t.publishedAt),
   ],
+);
+
+export type JobStatus = "queued" | "running" | "done" | "failed";
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: text("type").notNull(),
+    // Natural key so the same work is never enqueued twice, e.g. "transcribe:<episodeId>".
+    key: text("key").notNull().unique(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: text("status").$type<JobStatus>().notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    progress: text("progress"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("jobs_claim_idx").on(t.status, t.runAt)],
+);
+
+export interface TranscriptSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export const transcripts = pgTable("transcripts", {
+  episodeId: uuid("episode_id")
+    .primaryKey()
+    .references(() => episodes.id, { onDelete: "cascade" }),
+  language: text("language"),
+  text: text("text").notNull(),
+  segments: jsonb("segments").$type<TranscriptSegment[]>().notNull(),
+  model: text("model").notNull(),
+  audioSeconds: real("audio_seconds"),
+  processingMs: integer("processing_ms"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const clips = pgTable(
+  "clips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    startSec: real("start_sec").notNull(),
+    endSec: real("end_sec").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    topics: text("topics").array().notNull(),
+    score: real("score").notNull(),
+    // Storage key of the cut MP3 (a generated name, never user input).
+    audioKey: text("audio_key").notNull(),
+    // Transcript segments rebased to clip time (0 = start of the clip).
+    captions: jsonb("captions").$type<TranscriptSegment[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("clips_episode_start_idx").on(t.episodeId, t.startSec)],
+);
+
+const userClip = (name: string) =>
+  pgTable(
+    name,
+    {
+      userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+      clipId: uuid("clip_id").notNull().references(() => clips.id, { onDelete: "cascade" }),
+      createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [primaryKey({ columns: [t.userId, t.clipId] }), index(name + "_clip_idx").on(t.clipId)],
+  );
+
+export const likes = userClip("likes");
+export const saves = userClip("saves");
+
+export const follows = pgTable(
+  "follows",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    podcastId: uuid("podcast_id").notNull().references(() => podcasts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.podcastId] }), index("follows_podcast_idx").on(t.podcastId)],
+);
+
+/**
+ * One row per transcript segment, so full-text search can point at the exact second.
+ * The generated `tsv` column and its GIN index are added in the custom "search" migration.
+ */
+export const transcriptSegments = pgTable(
+  "transcript_segments",
+  {
+    episodeId: uuid("episode_id").notNull().references(() => episodes.id, { onDelete: "cascade" }),
+    idx: integer("idx").notNull(),
+    startSec: real("start_sec").notNull(),
+    endSec: real("end_sec").notNull(),
+    text: text("text").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.episodeId, t.idx] })],
 );

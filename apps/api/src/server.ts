@@ -1,4 +1,5 @@
 import { buildApp } from "./app.js";
+import { localStorage } from "./clips/storage.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { fetchFeed } from "./lib/rss.js";
@@ -11,6 +12,10 @@ const app = await buildApp({
   webOrigin: config.webOrigin,
   secureCookies: config.production,
   fetchFeed,
+  storage: localStorage(config.storageDir),
+  trustProxy: config.trustProxy,
+  metricsToken: config.metricsToken,
+  costPerAudioMinute: config.costPerAudioMinute,
   logger: true,
 });
 app.addHook("onClose", close);
