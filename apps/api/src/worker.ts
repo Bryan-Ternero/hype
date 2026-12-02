@@ -1,3 +1,4 @@
+import "./local-env.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { runWorker } from "./queue/worker.js";

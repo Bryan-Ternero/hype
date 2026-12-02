@@ -1,5 +1,6 @@
 // Local preview without Docker: runs the API on an in-memory Postgres (PGlite).
 // Data is lost when the process stops. Use `npm run dev` + docker compose for persistence.
+import "./local-env.js";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";

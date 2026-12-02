@@ -14,6 +14,8 @@ export interface Config {
   costPerAudioMinute: number;
 }
 
+const GROQ_URL = "https://api.groq.com/openai/v1";
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const production = env.NODE_ENV === "production";
   const jwtSecret = env.JWT_SECRET ?? (production ? "" : "dev-only-insecure-secret-change-me");
@@ -26,15 +28,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jwtSecret,
     webOrigin: env.WEB_ORIGIN ?? "http://localhost:3000",
     production,
+    // GROQ_API_KEY alone configures both services on Groq's free tier; explicit vars win.
     transcribe: {
-      apiKey: env.TRANSCRIBE_API_KEY || null,
-      baseUrl: env.TRANSCRIBE_BASE_URL ?? "https://api.openai.com/v1",
-      model: env.TRANSCRIBE_MODEL ?? "whisper-1",
+      apiKey: env.TRANSCRIBE_API_KEY || env.GROQ_API_KEY || null,
+      baseUrl: env.TRANSCRIBE_BASE_URL ?? (env.TRANSCRIBE_API_KEY || !env.GROQ_API_KEY ? "https://api.openai.com/v1" : GROQ_URL),
+      model: env.TRANSCRIBE_MODEL ?? (env.TRANSCRIBE_API_KEY || !env.GROQ_API_KEY ? "whisper-1" : "whisper-large-v3-turbo"),
     },
     llm: {
-      apiKey: env.LLM_API_KEY || null,
-      baseUrl: env.LLM_BASE_URL ?? "https://api.openai.com/v1",
-      model: env.LLM_MODEL ?? "gpt-4o-mini",
+      apiKey: env.LLM_API_KEY || env.GROQ_API_KEY || null,
+      baseUrl: env.LLM_BASE_URL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "https://api.openai.com/v1" : GROQ_URL),
+      model: env.LLM_MODEL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "gpt-4o-mini" : "llama-3.3-70b-versatile"),
     },
     trustProxy: env.TRUST_PROXY === "true",
     metricsToken: env.METRICS_TOKEN || null,

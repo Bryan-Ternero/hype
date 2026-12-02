@@ -1,3 +1,4 @@
+import "./local-env.js";
 import { buildApp } from "./app.js";
 import { localStorage } from "./clips/storage.js";
 import { loadConfig } from "./config.js";
