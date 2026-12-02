@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Dev Talks</title>
+    <link>https://devtalks.example.com</link>
+    <description>Conversations about software.</description>
+    <itunes:author>Ana Dev</itunes:author>
+    <itunes:image href="https://devtalks.example.com/cover.jpg"/>
+    <item>
+      <title>Episode 2: Queues</title>
+      <guid>ep-2</guid>
+      <pubDate>Tue, 10 Mar 2026 10:00:00 GMT</pubDate>
+      <description>Why queues matter.</description>
+      <enclosure url="https://cdn.example.com/ep2.mp3" type="audio/mpeg" length="1000"/>
+      <itunes:duration>01:02:03</itunes:duration>
+    </item>
+    <item>
+      <title>Episode 1: Hello</title>
+      <guid>ep-1</guid>
+      <pubDate>Mon, 02 Mar 2026 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/ep1.mp3" type="audio/mpeg" length="1000"/>
+      <itunes:duration>1800</itunes:duration>
+    </item>
+    <item>
+      <title>Bonus without audio</title>
+      <guid>no-audio</guid>
+    </item>
+  </channel>
+</rss>

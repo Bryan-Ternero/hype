@@ -1,0 +1,78 @@
+# Local development: `docker compose up -d` starts only Postgres.
+# Full stack:        `docker compose --profile app up --build`
+#   web http://localhost:3000 · api http://localhost:4000
+# Redis is gone: the job queue lives in Postgres (see README, phase 2).
+x-api: &api
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  profiles: [app]
+  environment: &api-env
+    DATABASE_URL: postgres://hype:hype@postgres:5432/hype
+    # Replace both before exposing the stack anywhere.
+    JWT_SECRET: ${JWT_SECRET:-change-me-change-me-change-me-change-me}
+    WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    TRANSCRIBE_API_KEY: ${TRANSCRIBE_API_KEY:-}
+    TRANSCRIBE_BASE_URL: ${TRANSCRIBE_BASE_URL:-https://api.openai.com/v1}
+    TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-whisper-1}
+    LLM_API_KEY: ${LLM_API_KEY:-}
+    LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+    LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+  volumes: [media:/data/storage]
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: hype
+      POSTGRES_PASSWORD: hype
+      POSTGRES_DB: hype
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hype -d hype"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *api
+    command: ["node", "--import", "tsx", "src/db/migrate.ts"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *api
+    ports: ["4000:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    <<: *api
+    command: ["node", "--import", "tsx", "src/worker.ts"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Baked into the browser bundle: must be reachable from the user's browser.
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3000}
+    environment:
+      API_URL: http://api:4000
+      SITE_URL: ${PUBLIC_SITE_URL:-http://localhost:3000}
+    ports: ["3000:3000"]
+    depends_on: [api]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  media:

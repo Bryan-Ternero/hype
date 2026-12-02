@@ -1,0 +1,13 @@
+{
+  "name": "hype",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev:api": "npm run dev -w @hype/api",
+    "dev:api:memory": "npm run dev:memory -w @hype/api",
+    "worker": "npm run worker -w @hype/api",
+    "dev:web": "npm run dev -w @hype/web",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
