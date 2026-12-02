@@ -45,7 +45,7 @@ Configuration is read from environment variables. Each one has a default for loc
 | `JWT_SECRET` | dev-only value | **Required** (32+ chars) when `NODE_ENV=production` |
 | `WEB_ORIGIN` | `http://localhost:3000` | CORS origin allowed to send cookies |
 | `PORT` | `4000` | |
-| `GROQ_API_KEY` | — | **Easiest free setup.** Alone, it configures transcription (`whisper-large-v3-turbo`) and highlights (`llama-3.3-70b-versatile`) on Groq's free tier. Put it in `apps/api/.env.local` (git-ignored, loaded automatically) |
+| `GROQ_API_KEY` | — | **Easiest free setup.** Alone, it configures transcription (`whisper-large-v3-turbo`) and highlights (`openai/gpt-oss-120b`, open-weight) on Groq's free tier. Put it in `apps/api/.env.local` (git-ignored, loaded automatically) |
 | `TRANSCRIBE_API_KEY` | — | Key for an OpenAI-compatible Whisper API. Without it, transcription jobs fail with a clear message |
 | `TRANSCRIBE_BASE_URL` | `https://api.openai.com/v1` | Groq: `https://api.groq.com/openai/v1` |
 | `TRANSCRIBE_MODEL` | `whisper-1` | Groq: `whisper-large-v3-turbo` |

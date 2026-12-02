@@ -37,7 +37,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     llm: {
       apiKey: env.LLM_API_KEY || env.GROQ_API_KEY || null,
       baseUrl: env.LLM_BASE_URL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "https://api.openai.com/v1" : GROQ_URL),
-      model: env.LLM_MODEL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "gpt-4o-mini" : "llama-3.3-70b-versatile"),
+      model: env.LLM_MODEL ?? (env.LLM_API_KEY || !env.GROQ_API_KEY ? "gpt-4o-mini" : "openai/gpt-oss-120b"),
     },
     trustProxy: env.TRUST_PROXY === "true",
     metricsToken: env.METRICS_TOKEN || null,
