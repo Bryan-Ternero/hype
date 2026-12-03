@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Same-origin API access: /api/* is proxied to the API (set API_PROXY_TARGET at build time).
   async rewrites() {
-    const target = process.env.API_PROXY_TARGET?.replace(/\/+$/, "");
+    const target = process.env.API_PROXY_TARGET?.trim().replace(/\/+$/, "");
     return target ? [{ source: "/api/:path*", destination: `${target}/:path*` }] : [];
   },
   async headers() {
