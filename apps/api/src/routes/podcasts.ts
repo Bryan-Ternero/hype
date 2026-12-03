@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { episodes, follows, jobs, podcasts, type JobStatus } from "../db/schema.js";
+import { storeFeed } from "../lib/import-feed.js";
 import { FeedError } from "../lib/rss.js";
 
 const importBody = z.object({
@@ -29,38 +30,7 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
       throw err;
     }
 
-    const result = await app.db.transaction(async (tx) => {
-      const [existing] = await tx.select({ id: podcasts.id }).from(podcasts).where(eq(podcasts.feedUrl, feedUrl)).limit(1);
-      const values = {
-        title: feed.title,
-        description: feed.description,
-        author: feed.author,
-        imageUrl: feed.imageUrl,
-        siteUrl: feed.siteUrl,
-      };
-      const [podcast] = await tx
-        .insert(podcasts)
-        .values({ feedUrl, importedBy: req.user.sub, ...values })
-        .onConflictDoUpdate({ target: podcasts.feedUrl, set: { ...values, refreshedAt: new Date() } })
-        .returning();
-      // Chunked so huge feeds stay under Postgres' 65535 bind-parameter limit.
-      for (let i = 0; i < feed.episodes.length; i += 500) {
-        await tx
-          .insert(episodes)
-          .values(feed.episodes.slice(i, i + 500).map((e) => ({ ...e, podcastId: podcast.id })))
-          .onConflictDoUpdate({
-            target: [episodes.podcastId, episodes.guid],
-            set: {
-              title: sql`excluded.title`,
-              description: sql`excluded.description`,
-              audioUrl: sql`excluded.audio_url`,
-              durationSec: sql`excluded.duration_sec`,
-              publishedAt: sql`excluded.published_at`,
-            },
-          });
-      }
-      return { podcast, created: !existing };
-    });
+    const result = await storeFeed(app.db, feedUrl, feed, req.user.sub);
 
     return reply
       .code(result.created ? 201 : 200)
@@ -150,6 +120,7 @@ export const podcastRoutes: FastifyPluginAsync = async (app) => {
         description: episodes.description,
         audioUrl: episodes.audioUrl,
         durationSec: episodes.durationSec,
+        source: episodes.source,
         publishedAt: episodes.publishedAt,
         createdAt: episodes.createdAt,
         transcriptStatus: sql<"none" | JobStatus>`coalesce(${jobs.status}, 'none')`,

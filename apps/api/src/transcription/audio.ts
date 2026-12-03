@@ -6,6 +6,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { assertPublicHttpUrl } from "../lib/rss.js";
+import { videoIdFromWatchUrl, type DownloadYouTube } from "../lib/youtube.js";
 import { PermanentJobError } from "../queue/worker.js";
 
 const run = promisify(execFile);
@@ -40,6 +41,19 @@ export async function downloadAudio(rawUrl: string, dest: string): Promise<void>
     },
   });
   await pipeline(Readable.fromWeb(res.body as never), limit, createWriteStream(dest));
+}
+
+/** Downloads episode audio: YouTube watch URLs go through yt-dlp, everything else through the SSRF-guarded HTTP download. */
+export function downloadSource(
+  deps: { download: (url: string, dest: string) => Promise<void>; downloadYouTube?: DownloadYouTube },
+  url: string,
+  dest: string,
+): Promise<void> {
+  if (videoIdFromWatchUrl(url)) {
+    if (!deps.downloadYouTube) throw new PermanentJobError("YouTube download is not configured");
+    return deps.downloadYouTube(url, dest);
+  }
+  return deps.download(url, dest);
 }
 
 export interface AudioChunk {

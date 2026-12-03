@@ -1,12 +1,21 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, type ImportResult } from "@/lib/api";
 import { useUser } from "./use-user";
+
+const EXAMPLES = [
+  "https://feeds.example.com/podcast.xml",
+  "https://open.spotify.com/show/…",
+  "https://open.spotify.com/episode/…",
+  "https://www.youtube.com/watch?v=…",
+];
 
 export function ImportPodcast() {
   const { user } = useUser();
-  const [feedUrl, setFeedUrl] = useState("");
+  const router = useRouter();
+  const [url, setUrl] = useState("");
   const [status, setStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -15,17 +24,19 @@ export function ImportPodcast() {
     setPending(true);
     setStatus(null);
     try {
-      const r = await api<{ podcast: { title: string }; episodesImported: number }>("/podcasts", {
-        method: "POST",
-        body: JSON.stringify({ feedUrl }),
-      });
-      setStatus({ kind: "ok", text: `Imported "${r.podcast.title}" with ${r.episodesImported} episodes.` });
-      setFeedUrl("");
+      const r = await api<ImportResult>("/import", { method: "POST", body: JSON.stringify({ url: url.trim() }) });
+      setUrl("");
+      if (r.kind === "youtube" || r.episodeId) {
+        // Single video / Spotify episode: open the podcast with that episode highlighted.
+        router.push(`/podcasts/${r.podcast.id}${r.episodeId ? `?episode=${r.episodeId}` : ""}`);
+        return;
+      }
+      setStatus({ kind: "ok", text: `Imported "${r.podcast.title}" with ${r.episodesImported ?? 0} episodes.` });
     } catch (err) {
       const text =
         err instanceof ApiError
           ? err.message === "Invalid input"
-            ? "Paste a valid http(s) RSS URL."
+            ? "Paste a valid RSS, Spotify or YouTube link."
             : err.message
           : "Could not reach the server.";
       setStatus({ kind: "error", text });
@@ -37,17 +48,19 @@ export function ImportPodcast() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">
       <section className="mb-10">
-        <h1 className="text-4xl font-black tracking-tight">Import a podcast.</h1>
-        <p className="mt-2 text-white/60">Paste an RSS feed. Hype will turn its episodes into short, shareable clips.</p>
+        <h1 className="text-4xl font-black tracking-tight">Paste a link.</h1>
+        <p className="mt-2 text-white/60">
+          Paste a podcast RSS feed, a Spotify podcast or a YouTube video. Hype will turn it into short, shareable clips.
+        </p>
         {user ? (
           <form onSubmit={onImport} className="mt-6 flex gap-2">
             <input
-              value={feedUrl}
-              onChange={(e) => setFeedUrl(e.target.value)}
-              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              type="text"
               required
-              placeholder="https://feeds.example.com/podcast.xml"
-              aria-label="RSS feed URL"
+              placeholder="https://…"
+              aria-label="Podcast or video link"
               className="flex-1 rounded-lg border border-white/15 bg-white/5 px-3 py-2"
             />
             <button
@@ -70,8 +83,23 @@ export function ImportPodcast() {
             {status.text}
           </p>
         )}
+        <div className="mt-6 text-sm text-white/50">
+          <p>Examples:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {EXAMPLES.map((x) => (
+              <li key={x}>
+                <code>{x}</code>
+                {x.includes("youtube") && (
+                  <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-xs text-amber-300">experimental</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2">
+            YouTube support is experimental: YouTube may block downloads from our server. Spotify exclusives without a public RSS feed cannot be imported.
+          </p>
+        </div>
       </section>
-
     </div>
   );
 }

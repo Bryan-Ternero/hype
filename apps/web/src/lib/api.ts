@@ -28,7 +28,14 @@ export interface User { id: string; email: string; name?: string | null; avatarU
 export interface PodcastSummary { id: string; title: string; author: string | null; imageUrl: string | null; feedUrl: string; episodeCount: number; followerCount: number; following: boolean }
 export interface Podcast extends Omit<PodcastSummary, "episodeCount"> { description: string | null; siteUrl: string | null }
 export type JobStatus = "none" | "queued" | "running" | "done" | "failed";
-export interface Episode { id: string; title: string; description: string | null; audioUrl: string; durationSec: number | null; publishedAt: string | null; transcriptStatus: JobStatus }
+export interface Episode { id: string; title: string; description: string | null; audioUrl: string; durationSec: number | null; publishedAt: string | null; transcriptStatus: JobStatus; source?: "rss" | "youtube" }
+export interface ImportResult {
+  kind: "rss" | "spotify" | "youtube";
+  podcast: { id: string; title: string };
+  episodesImported?: number;
+  episodeId?: string;
+  experimental?: boolean;
+}
 export interface Segment { start: number; end: number; text: string }
 export interface TranscriptResponse {
   job: { status: JobStatus; progress: string | null; attempts: number; error: string | null };

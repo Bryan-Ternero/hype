@@ -15,6 +15,17 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN npm ci -w @hype/api --include-workspace-root
 
+# yt-dlp: official standalone binary (no Python needed), pinned and verified against the release checksums.
+FROM debian:bookworm-slim AS ytdlp
+ARG YTDLP_VERSION=2025.10.22
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && cd /tmp \
+  && curl -fsSL -o yt-dlp_linux "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux" \
+  && curl -fsSL -o SHA2-256SUMS "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/SHA2-256SUMS" \
+  && grep " yt-dlp_linux$" SHA2-256SUMS | sha256sum -c - \
+  && install -m 755 yt-dlp_linux /usr/local/bin/yt-dlp
+
 FROM node:22-bookworm-slim AS runtime
 # ffmpeg: audio chunking for transcription and clip cutting.
 RUN apt-get update \
@@ -23,6 +34,7 @@ RUN apt-get update \
 ENV NODE_ENV=production \
     PORT=4000 \
     STORAGE_DIR=/data/storage
+COPY --from=ytdlp /usr/local/bin/yt-dlp /usr/local/bin/yt-dlp
 WORKDIR /app/apps/api
 COPY --from=deps /app/node_modules /app/node_modules
 COPY apps/api/package.json ./

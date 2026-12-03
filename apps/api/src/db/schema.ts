@@ -19,6 +19,7 @@ export const podcasts = pgTable("podcasts", {
   author: text("author"),
   imageUrl: text("image_url"),
   siteUrl: text("site_url"),
+  source: text("source", { enum: ["rss", "youtube"] }).notNull().default("rss"),
   importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull().defaultNow(),
@@ -37,6 +38,7 @@ export const episodes = pgTable(
     audioUrl: text("audio_url").notNull(),
     durationSec: integer("duration_sec"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    source: text("source", { enum: ["rss", "youtube"] }).notNull().default("rss"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

@@ -8,6 +8,8 @@ import { enqueue } from "../queue/queue.js";
 import { PermanentJobError, type JobHandler } from "../queue/worker.js";
 import { buildTranscriptPrompt, llmOutputSchema, rebaseCaptions, selectHighlights, SYSTEM_PROMPT } from "./highlights.js";
 import type { Llm } from "./llm.js";
+import type { DownloadYouTube } from "../lib/youtube.js";
+import { downloadSource } from "../transcription/audio.js";
 import { newMediaKey, type Storage } from "./storage.js";
 
 export const HIGHLIGHTS = "highlights";
@@ -20,6 +22,8 @@ export function enqueueHighlights(db: Db, episodeId: string) {
 export interface HighlightsDeps {
   llm: Llm;
   download: (url: string, dest: string) => Promise<void>;
+  /** Used instead of `download` when the episode audio URL is a YouTube watch URL. */
+  downloadYouTube?: DownloadYouTube;
   cut: (input: string, startSec: number, endSec: number, dest: string) => Promise<void>;
   storage: Storage;
 }
@@ -45,7 +49,7 @@ export function highlightsHandler(deps: HighlightsDeps): JobHandler {
       if (highlights.length > 0) {
         await progress("downloading");
         const source = join(dir, "source");
-        await deps.download(episode.audioUrl, source);
+        await downloadSource(deps, episode.audioUrl, source);
         for (const [i, h] of highlights.entries()) {
           await progress(`cutting ${i + 1}/${highlights.length}`);
           const out = join(dir, `clip-${i}.mp3`);

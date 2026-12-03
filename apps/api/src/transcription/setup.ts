@@ -4,6 +4,7 @@ import { notConfiguredLlm, openAiCompatibleLlm } from "../clips/llm.js";
 import { localStorage } from "../clips/storage.js";
 import type { Config } from "../config.js";
 import { PermanentJobError } from "../queue/worker.js";
+import { execYtDlp, makeDownloadYouTube } from "../lib/youtube.js";
 import { downloadAudio, probeDuration, splitAudio } from "./audio.js";
 import { TRANSCRIBE, transcribeHandler } from "./transcribe-job.js";
 import { openAiCompatibleTranscriber, type Transcriber } from "./transcriber.js";
@@ -17,12 +18,13 @@ const notConfigured: Transcriber = {
 
 /** Job handlers wired to the real download, ffmpeg and Whisper implementations. */
 export function createHandlers(config: Config) {
+  const downloadYouTube = makeDownloadYouTube(execYtDlp(config.ytdlpPath));
   const transcriber = config.transcribe.apiKey
     ? openAiCompatibleTranscriber({ apiKey: config.transcribe.apiKey, baseUrl: config.transcribe.baseUrl, model: config.transcribe.model })
     : notConfigured;
-  const handler = transcribeHandler({ download: downloadAudio, split: (i, d) => splitAudio(i, d), duration: probeDuration, transcriber });
+  const handler = transcribeHandler({ download: downloadAudio, downloadYouTube, split: (i, d) => splitAudio(i, d), duration: probeDuration, transcriber });
   const llm = config.llm.apiKey ? openAiCompatibleLlm({ apiKey: config.llm.apiKey, baseUrl: config.llm.baseUrl, model: config.llm.model }) : notConfiguredLlm;
-  const highlights = highlightsHandler({ llm, download: downloadAudio, cut: cutClip, storage: localStorage(config.storageDir) });
+  const highlights = highlightsHandler({ llm, download: downloadAudio, downloadYouTube, cut: cutClip, storage: localStorage(config.storageDir) });
   return {
     // Without an API key, fail before downloading hundreds of MB that cannot be transcribed.
     [TRANSCRIBE]: config.transcribe.apiKey ? handler : () => notConfigured.transcribe("").then(() => {}),

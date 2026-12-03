@@ -7,7 +7,8 @@ import { episodes, type TranscriptSegment } from "../db/schema.js";
 import type { Db } from "../db/client.js";
 import { enqueue } from "../queue/queue.js";
 import { PermanentJobError, type JobHandler } from "../queue/worker.js";
-import type { AudioChunk } from "./audio.js";
+import type { DownloadYouTube } from "../lib/youtube.js";
+import { downloadSource, type AudioChunk } from "./audio.js";
 import { saveTranscript } from "./store.js";
 import type { Transcriber } from "./transcriber.js";
 
@@ -20,6 +21,8 @@ export function enqueueTranscription(db: Db, episodeId: string) {
 
 export interface TranscribeDeps {
   download: (url: string, dest: string) => Promise<void>;
+  /** Used instead of `download` when the episode audio URL is a YouTube watch URL. */
+  downloadYouTube?: DownloadYouTube;
   split: (input: string, outDir: string) => Promise<AudioChunk[]>;
   duration: (path: string) => Promise<number>;
   transcriber: Transcriber;
@@ -46,7 +49,7 @@ export function transcribeHandler(deps: TranscribeDeps): JobHandler {
     try {
       await progress("downloading");
       const source = join(dir, "source");
-      await deps.download(episode.audioUrl, source);
+      await downloadSource(deps, episode.audioUrl, source);
 
       await progress("preparing audio");
       const chunks = await deps.split(source, dir);

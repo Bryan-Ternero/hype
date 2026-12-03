@@ -11,6 +11,7 @@ import { loadConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import * as schema from "./db/schema.js";
 import { fetchFeed } from "./lib/rss.js";
+import { execYtDlp } from "./lib/youtube.js";
 import { runWorker } from "./queue/worker.js";
 import { createHandlers } from "./transcription/setup.js";
 
@@ -23,6 +24,7 @@ const app = await buildApp({
   webOrigin: config.webOrigin,
   secureCookies: false,
   fetchFeed,
+  ytdlp: execYtDlp(config.ytdlpPath),
   storage: localStorage(config.storageDir),
   metricsToken: config.metricsToken,
   costPerAudioMinute: config.costPerAudioMinute,

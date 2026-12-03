@@ -57,12 +57,30 @@ Configuration is read from environment variables. Each one has a default for loc
 | `COST_PER_AUDIO_MINUTE` | `0.006` | USD per transcribed minute, used for the cost estimate in `/metrics` |
 | `TRUST_PROXY` | unset | Number of reverse-proxy hops in front of the API (usually `1`), so rate limits use the real client IP. Never set it when the API is reachable directly |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Enable "Continue with Google" (both required; otherwise `/auth/google` is `404`). Setup: [docs/google-login.md](docs/google-login.md) |
+| `YTDLP_PATH` | `yt-dlp` | Path of the `yt-dlp` executable used for YouTube links. The Docker image ships it at `/usr/local/bin/yt-dlp`. Locally on Windows: `winget install yt-dlp` (it also needs `ffmpeg`) |
 | `PUBLIC_API_URL` | `http://localhost:4000` | Browser-visible API base used to build the Google `redirect_uri` (`<PUBLIC_API_URL>/auth/google/callback`); in production `https://<project>.vercel.app/api` |
 | `METRICS_TOKEN` (production) | — | Without it, `/metrics` is disabled in production |
 
 Web app variables: `NEXT_PUBLIC_API_URL` (public API address, inlined at build time; default `http://localhost:4000`), `API_URL` (server-side address used by Next.js to render `/c/[id]`; falls back to `NEXT_PUBLIC_API_URL`) and `SITE_URL` / `NEXT_PUBLIC_SITE_URL` (public URL of the web app, for Open Graph links; default `http://localhost:3000`).
 
 Run the worker next to the API with `npm run worker`. For a quick preview without Docker, `npm run dev:api:memory` starts the API **and** the worker on an in-memory database (data is lost on restart).
+
+## Supported links
+
+Paste any of these on `/import` (or send them to `POST /import`):
+
+| Link | What happens |
+|---|---|
+| RSS feed (`https://…/feed.xml`, any other http(s) URL) | Imports the feed, as `POST /podcasts` does |
+| Spotify show `open.spotify.com/show/<id>` (also `/intl-xx/show/…` and `spotify:show:<id>`) | Reads the title from Spotify's public oEmbed (no key), finds the public RSS through the free iTunes Search API (best title match, normalised for case/accents/punctuation) and imports that feed |
+| Spotify episode `open.spotify.com/episode/<id>` | Same, and the response includes `episodeId`, the episode of that feed with the most similar title; the web app opens the podcast with it highlighted |
+| YouTube video `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`, `m.youtube.com` | **Experimental.** One synthetic podcast per channel (`youtube:channel:<id>`) and one episode per video (`guid youtube:<videoId>`), metadata from `yt-dlp`; transcription is queued at once |
+
+Limitations:
+
+- **Spotify exclusives** have no public RSS feed and cannot be imported (`422`). Matching is by title, so a very generic show name can occasionally pick the wrong feed.
+- **YouTube is experimental.** Downloading is done with `yt-dlp` and may break the YouTube terms of service; use it only on content you may process. YouTube often blocks datacenter IPs ("Sign in to confirm you're not a bot", HTTP 429): the job then fails with "YouTube blocked the download from this server (experimental feature)". Only single videos are accepted (playlist parameters are ignored), audio is capped at 300 MB, a download times out after 15 minutes, and live streams are rejected.
+- YouTube needs `yt-dlp` and `ffmpeg` on the machine running the worker (both are in the Docker image; `yt-dlp` is pinned in `apps/api/Dockerfile`). Locally on Windows: `winget install yt-dlp` (and `YTDLP_PATH` if it is not on `PATH`).
 
 ## Tests
 
@@ -82,6 +100,7 @@ API tests run against [PGlite](https://pglite.dev), a real Postgres compiled to 
 | GET | `/auth/me` | ✓ | Current user (`id`, `email`, `name`, `avatarUrl`), or `401` |
 | GET | `/auth/google` | — | `302` to Google (OAuth code + PKCE); `404 {"error":"Google login is not configured"}` when unset |
 | GET | `/auth/google/callback` | — | Completes Google login, sets the session and redirects to the web app (`/login?error=google` on failure) |
+| POST | `/import` | ✓ | `{url}` — paste an RSS, Spotify or YouTube link (see [Supported links](#supported-links)). Returns `{kind: "rss"\|"spotify"\|"youtube", podcast, episodeId?, experimental?}`; `201` new / `200` refreshed; `400` unsupported link; `422` unreadable link or Spotify exclusive. Same rate limit as `POST /podcasts` |
 | POST | `/podcasts` | ✓ | `{feedUrl}` imports the feed (`201`) or refreshes it (`200`). `422 {"error":"Could not read RSS feed"}` |
 | GET | `/podcasts` | — | Podcasts with `episodeCount` |
 | GET | `/podcasts/:id` | — | Podcast, or `404 {"error":"Podcast not found"}` |

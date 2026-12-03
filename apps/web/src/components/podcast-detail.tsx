@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, formatDuration, type Episode, type Podcast } from "@/lib/api";
 import { FollowButton } from "./follow-button";
@@ -11,6 +12,7 @@ export function PodcastDetail({ id }: { id: string }) {
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { user } = useUser();
+  const highlightId = useSearchParams().get("episode");
 
   const loadPage = useCallback(
     async (offset: number) => {
@@ -29,6 +31,11 @@ export function PodcastDetail({ id }: { id: string }) {
       .then(() => loadPage(0))
       .catch((err: Error) => setError(err.message));
   }, [id, loadPage]);
+
+  const scrolled = episodes.some((e) => e.id === highlightId);
+  useEffect(() => {
+    if (scrolled && highlightId) document.getElementById(`episode-${highlightId}`)?.scrollIntoView({ block: "center" });
+  }, [scrolled, highlightId]);
 
   if (error) return <p className="mx-auto max-w-4xl px-4 py-10 text-red-400">{error}</p>;
   if (!podcast) return <p className="mx-auto max-w-4xl px-4 py-10 text-white/60">Loading…</p>;
@@ -58,9 +65,16 @@ export function PodcastDetail({ id }: { id: string }) {
       {episodes.length === 0 && <p className="text-white/60">This feed has no playable episodes.</p>}
       <ul className="divide-y divide-white/10">
         {episodes.map((e) => (
-          <li key={e.id} className="py-4">
+          <li
+            key={e.id}
+            id={`episode-${e.id}`}
+            className={`py-4 ${e.id === highlightId ? "-mx-3 rounded-lg bg-fuchsia-500/10 px-3 ring-1 ring-fuchsia-500/50" : ""}`}
+          >
             <p className="font-medium">{e.title}</p>
             <p className="text-sm text-white/50">
+              <span className="mr-2 rounded bg-white/10 px-1.5 py-0.5 text-xs uppercase tracking-wide text-white/70">
+                {e.source === "youtube" ? "YouTube" : "RSS"}
+              </span>
               {e.publishedAt && new Date(e.publishedAt).toLocaleDateString()}
               {e.durationSec != null && ` · ${formatDuration(e.durationSec)}`}
             </p>

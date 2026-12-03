@@ -9,6 +9,8 @@ export interface Config {
   transcribe: { apiKey: string | null; baseUrl: string; model: string };
   llm: { apiKey: string | null; baseUrl: string; model: string };
   storageDir: string;
+  /** yt-dlp executable (YTDLP_PATH). */
+  ytdlpPath: string;
   trustProxy: false | number;
   metricsEnabled: boolean;
   metricsToken: string | null;
@@ -53,6 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, publicApiUrl: env.PUBLIC_API_URL || "http://localhost:4000" }
         : null,
     // Default: <repo>/storage (this file lives in apps/api/src).
+    ytdlpPath: env.YTDLP_PATH || "yt-dlp",
     storageDir: env.STORAGE_DIR ?? fileURLToPath(new URL("../../../storage", import.meta.url)),
   };
 }

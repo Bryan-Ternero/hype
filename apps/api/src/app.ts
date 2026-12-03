@@ -8,8 +8,10 @@ import type { Storage } from "./clips/storage.js";
 import type { Db } from "./db/client.js";
 import type { GoogleOptions } from "./lib/google.js";
 import type { FetchFeed } from "./lib/rss.js";
+import { execYtDlp, type YtDlpRunner } from "./lib/youtube.js";
 import { authRoutes } from "./routes/auth.js";
 import { clipRoutes } from "./routes/clips.js";
+import { importRoutes } from "./routes/import.js";
 import { episodeRoutes } from "./routes/episodes.js";
 import { metricsRoutes } from "./routes/metrics.js";
 import { podcastRoutes } from "./routes/podcasts.js";
@@ -24,6 +26,10 @@ export interface AppOptions {
   webOrigin: string;
   secureCookies: boolean;
   fetchFeed: FetchFeed;
+  /** HTTP client for the Spotify oEmbed and iTunes lookups (defaults to global fetch). */
+  httpFetch?: typeof fetch;
+  /** yt-dlp runner for YouTube imports (defaults to the `yt-dlp` binary on PATH). */
+  ytdlp?: YtDlpRunner;
   storage: Storage;
   logger?: boolean;
   /** Set when running behind a reverse proxy so rate limits see the real client IP. */
@@ -43,7 +49,7 @@ export interface RateLimitOptions {
   global: number;
   /** POST /auth/login and /auth/register, per IP. */
   auth: number;
-  /** POST /podcasts and /episodes/:id/transcribe, per user (IP when anonymous). */
+  /** POST /podcasts, POST /import and /episodes/:id/transcribe, per user (IP when anonymous). */
   write: number;
   windowMs: number;
 }
@@ -56,6 +62,8 @@ declare module "fastify" {
   interface FastifyInstance {
     db: Db;
     fetchFeed: FetchFeed;
+    httpFetch: typeof fetch;
+    ytdlp: YtDlpRunner;
     storage: Storage;
     secureCookies: boolean;
     webOrigin: string;
@@ -84,6 +92,8 @@ export async function buildApp(opts: AppOptions) {
   });
   app.decorate("db", opts.db);
   app.decorate("fetchFeed", opts.fetchFeed);
+  app.decorate("httpFetch", opts.httpFetch ?? fetch);
+  app.decorate("ytdlp", opts.ytdlp ?? execYtDlp("yt-dlp"));
   app.decorate("storage", opts.storage);
   app.decorate("secureCookies", opts.secureCookies);
   app.decorate("webOrigin", opts.webOrigin);
@@ -158,6 +168,7 @@ export async function buildApp(opts: AppOptions) {
   if (opts.metricsEnabled ?? true) await app.register(metricsRoutes, { token: opts.metricsToken || null, costPerAudioMinute: opts.costPerAudioMinute ?? 0.006 });
   await app.register(authRoutes, { prefix: "/auth" });
   await app.register(podcastRoutes, { prefix: "/podcasts" });
+  await app.register(importRoutes, { prefix: "/import" });
   await app.register(episodeRoutes, { prefix: "/episodes" });
   await app.register(clipRoutes);
   await app.register(socialRoutes);
