@@ -26,6 +26,7 @@ const app = await buildApp({
   storage: localStorage(config.storageDir),
   metricsToken: config.metricsToken,
   costPerAudioMinute: config.costPerAudioMinute,
+  google: config.google,
   logger: true,
 });
 await app.listen({ port: config.port, host: "127.0.0.1" });

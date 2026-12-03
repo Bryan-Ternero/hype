@@ -56,6 +56,8 @@ Configuration is read from environment variables. Each one has a default for loc
 | `METRICS_TOKEN` | — | When set, `GET /metrics` requires `Authorization: Bearer <token>`; otherwise it is public |
 | `COST_PER_AUDIO_MINUTE` | `0.006` | USD per transcribed minute, used for the cost estimate in `/metrics` |
 | `TRUST_PROXY` | unset | Number of reverse-proxy hops in front of the API (usually `1`), so rate limits use the real client IP. Never set it when the API is reachable directly |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Enable "Continue with Google" (both required; otherwise `/auth/google` is `404`). Setup: [docs/google-login.md](docs/google-login.md) |
+| `PUBLIC_API_URL` | `http://localhost:4000` | Browser-visible API base used to build the Google `redirect_uri` (`<PUBLIC_API_URL>/auth/google/callback`); in production `https://<project>.vercel.app/api` |
 | `METRICS_TOKEN` (production) | — | Without it, `/metrics` is disabled in production |
 
 Web app variables: `NEXT_PUBLIC_API_URL` (public API address, inlined at build time; default `http://localhost:4000`), `API_URL` (server-side address used by Next.js to render `/c/[id]`; falls back to `NEXT_PUBLIC_API_URL`) and `SITE_URL` / `NEXT_PUBLIC_SITE_URL` (public URL of the web app, for Open Graph links; default `http://localhost:3000`).
@@ -77,7 +79,9 @@ API tests run against [PGlite](https://pglite.dev), a real Postgres compiled to 
 | POST | `/auth/register` | — | `{email, password(min 8)}` → `201`, sets the `hype_session` httpOnly cookie. `409` if the email already exists |
 | POST | `/auth/login` | — | `200`, or `401 {"error":"Invalid email or password"}` |
 | POST | `/auth/logout` | — | `204`, clears the cookie |
-| GET | `/auth/me` | ✓ | Current user, or `401` |
+| GET | `/auth/me` | ✓ | Current user (`id`, `email`, `name`, `avatarUrl`), or `401` |
+| GET | `/auth/google` | — | `302` to Google (OAuth code + PKCE); `404 {"error":"Google login is not configured"}` when unset |
+| GET | `/auth/google/callback` | — | Completes Google login, sets the session and redirects to the web app (`/login?error=google` on failure) |
 | POST | `/podcasts` | ✓ | `{feedUrl}` imports the feed (`201`) or refreshes it (`200`). `422 {"error":"Could not read RSS feed"}` |
 | GET | `/podcasts` | — | Podcasts with `episodeCount` |
 | GET | `/podcasts/:id` | — | Podcast, or `404 {"error":"Podcast not found"}` |

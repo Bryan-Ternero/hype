@@ -24,7 +24,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export interface User { id: string; email: string }
+export interface User { id: string; email: string; name?: string | null; avatarUrl?: string | null }
 export interface PodcastSummary { id: string; title: string; author: string | null; imageUrl: string | null; feedUrl: string; episodeCount: number; followerCount: number; following: boolean }
 export interface Podcast extends Omit<PodcastSummary, "episodeCount"> { description: string | null; siteUrl: string | null }
 export type JobStatus = "none" | "queued" | "running" | "done" | "failed";

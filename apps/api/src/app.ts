@@ -6,6 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Storage } from "./clips/storage.js";
 import type { Db } from "./db/client.js";
+import type { GoogleOptions } from "./lib/google.js";
 import type { FetchFeed } from "./lib/rss.js";
 import { authRoutes } from "./routes/auth.js";
 import { clipRoutes } from "./routes/clips.js";
@@ -33,6 +34,8 @@ export interface AppOptions {
   metricsToken?: string | null;
   /** USD per transcribed audio minute, used for the cost estimate in /metrics. */
   costPerAudioMinute?: number;
+  /** Google login; the routes answer 404 when absent. */
+  google?: GoogleOptions | null;
 }
 
 export interface RateLimitOptions {
@@ -55,6 +58,8 @@ declare module "fastify" {
     fetchFeed: FetchFeed;
     storage: Storage;
     secureCookies: boolean;
+    webOrigin: string;
+    google: GoogleOptions | null;
     /** Per-route rate limit config for `config.rateLimit`. */
     routeLimit: (kind: "auth" | "write") => RouteRateLimit;
     requireUser: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -81,9 +86,12 @@ export async function buildApp(opts: AppOptions) {
   app.decorate("fetchFeed", opts.fetchFeed);
   app.decorate("storage", opts.storage);
   app.decorate("secureCookies", opts.secureCookies);
+  app.decorate("webOrigin", opts.webOrigin);
+  app.decorate("google", opts.google ?? null);
 
   await app.register(cors, { origin: opts.webOrigin, credentials: true });
-  await app.register(cookie);
+  // The secret only signs the short-lived Google state cookie; the session JWT cookie is verified by @fastify/jwt.
+  await app.register(cookie, { secret: opts.jwtSecret });
   // A JSON API: no scripts or framing. Media is loaded by the web app from another origin,
   // so the resource policy must be cross-origin (cors still decides who can read responses).
   await app.register(helmet, {

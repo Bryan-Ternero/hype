@@ -27,7 +27,11 @@ export function Nav() {
         <div className="flex items-center gap-4 text-sm">
           {user === undefined ? null : user ? (
             <>
-              <span className="text-white/60">{user.email}</span>
+              {user.avatarUrl && (
+                // eslint-disable-next-line @next/next/no-img-element -- remote Google avatar, tiny
+                <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" className="h-6 w-6 rounded-full" />
+              )}
+              <span className="text-white/60">{user.name ?? user.email}</span>
               <button onClick={logout} className="hover:text-fuchsia-400">Log out</button>
             </>
           ) : (
