@@ -10,6 +10,7 @@ primary_region = "gru"
   NODE_ENV = "production"
   PORT = "4000"
   TRUST_PROXY = "1"
+  WEB_ORIGIN = "https://hype-three-dun.vercel.app"
   STORAGE_DIR = "/data"
 
 [deploy]
