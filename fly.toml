@@ -1,0 +1,44 @@
+# Fly.io: API + worker in ONE machine (a volume can only be attached to one machine).
+# See docs/deploy.md.
+app = "hype-api"
+primary_region = "gru"
+
+[build]
+  dockerfile = "apps/api/Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "4000"
+  TRUST_PROXY = "1"
+  STORAGE_DIR = "/data"
+
+[deploy]
+  release_command = "node --import tsx src/db/migrate.ts"
+
+[processes]
+  app = "node --import tsx src/start-all.ts"
+
+[mounts]
+  source = "hype_storage"
+  destination = "/data"
+  processes = ["app"]
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  processes = ["app"]

@@ -154,11 +154,9 @@ Job counts are grouped by type and status; processing time is the transcription 
 
 ## Deploy
 
-Three pieces: the **web** app, the **API + worker** (same image, different command) and **Postgres**.
+Free-tier setup: **web** on Vercel, **API + worker** on Fly.io (one app, one machine, config in [`fly.toml`](fly.toml)), **Postgres** on Neon, AI on Groq. The browser only talks to the Vercel domain: `/api/*` is a Vercel rewrite to the API (`API_PROXY_TARGET`), so the session cookie stays first-party. Step-by-step commands, Vercel project settings and a smoke-test checklist: **[docs/deploy.md](docs/deploy.md)**.
 
-1. **Postgres**: create a database on Neon or Supabase and copy its connection string into `DATABASE_URL` (use the pooled/direct string with `sslmode=require`).
-2. **API + worker** on Railway or Fly.io from `apps/api/Dockerfile` (build context: repository root). Create two services from the same image: the API (default command, port 4000) and the worker (`node --import tsx src/worker.ts`). Run `node --import tsx src/db/migrate.ts` before each release (Railway pre-deploy command / Fly `release_command`). The API and the worker must share the **same volume** mounted at `STORAGE_DIR` (clips are cut by the worker and served by the API); for several machines, implement the `Storage` interface for S3/R2 first. Set `NODE_ENV=production`, `JWT_SECRET` (32+ chars), `WEB_ORIGIN` (the web URL), `TRUST_PROXY=1`, `METRICS_TOKEN`, and the `TRANSCRIBE_*` / `LLM_*` keys. Production cookies are `Secure`, so the API must be served over HTTPS; for the session cookie to be sent, host the API and the web on the same registrable domain (e.g. `api.example.com` and `example.com`).
-3. **Web** on Vercel (root directory `apps/web`) or from `apps/web/Dockerfile`. Set `NEXT_PUBLIC_API_URL` (public API URL) and `NEXT_PUBLIC_SITE_URL` (the site URL) **at build time**; `API_URL` is optional (private API address for server rendering).
+Other hosts: the API image (`apps/api/Dockerfile`, build context: repository root) runs the API by default, the worker with `node --import tsx src/worker.ts`, both together with `src/start-all.ts`; run `node --import tsx src/db/migrate.ts` before each release. API and worker must share the same `STORAGE_DIR` volume. The web can also be built from `apps/web/Dockerfile` (set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SITE_URL` at build time).
 
 Whole stack locally with Docker (Postgres, migrations, API, worker, web):
 

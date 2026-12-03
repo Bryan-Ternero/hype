@@ -5,6 +5,7 @@
 #   docker run hype-api                                          # API on :4000
 #   docker run hype-api node --import tsx src/worker.ts          # queue worker
 #   docker run hype-api node --import tsx src/db/migrate.ts      # apply migrations
+#   docker run hype-api node --import tsx src/start-all.ts       # API + worker in one container (Fly.io)
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
@@ -28,10 +29,13 @@ COPY apps/api/package.json ./
 COPY apps/api/tsconfig.json apps/api/drizzle.config.ts ./
 COPY apps/api/drizzle ./drizzle
 COPY apps/api/src ./src
-RUN mkdir -p /data/storage && chown -R node:node /data
-USER node
+COPY apps/api/start.sh /usr/local/bin/start.sh
+RUN sed -i 's/\r$//' /usr/local/bin/start.sh && chmod 755 /usr/local/bin/start.sh \
+  && mkdir -p /data/storage && chown -R node:node /data
 VOLUME /data/storage
 EXPOSE 4000
+# Starts as root only to fix volume ownership, then runs the command as the `node` user.
+ENTRYPOINT ["/usr/local/bin/start.sh"]
 # tsx runs the TypeScript sources directly (same as local dev), so the migration
 # and worker entry points share one code path with `npm run`.
 CMD ["node", "--import", "tsx", "src/server.ts"]

@@ -1,4 +1,10 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+/**
+ * Base URL the browser uses for API calls. Production defaults to `/api`, which Vercel rewrites to
+ * the API (see next.config.ts), so the browser only talks to the web origin and the session cookie
+ * stays first-party. NEXT_PUBLIC_API_URL overrides it; local dev talks to the API directly.
+ */
+export const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "production" ? "/api" : "http://localhost:4000");
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
