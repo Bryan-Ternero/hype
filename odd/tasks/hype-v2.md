@@ -11,7 +11,7 @@ Constraint from the user: only free or open-source tools.
 ## Tasks
 - T1 S1 — Deploy API to Fly, smoke test production (register/login on Neon, import, transcribe, clips, feed), fix issues — inline — BLOCKED: first `fly deploy` release failed ("JWT_SECRET must be set"): user has not run scripts/fly-setup.ps1 yet — commit: pending
 - T2 S4 — Google login (API OAuth flow + web button + docs; user creates the OAuth client) — delegated — done: 133 tests, tsc/lint/build OK (parent re-run); real Google calls unverified until the user creates the OAuth client — commit: ed3a168
-- T3 S3 — Paste a YouTube or Spotify link: resolver + yt-dlp source + web input — delegated — commit: pending
+- T3 S3 — Paste a YouTube or Spotify link: resolver + yt-dlp source + web input — delegated — done: 187 tests, API/web checks OK (parent re-ran tests + tsc); unverified: real oEmbed/iTunes/yt-dlp calls, Docker build with yt-dlp (daemon down); no RED observed (worker wrote tests after code) — commit: see git log "feat(import)"
 - T4 S2 — Clip dubbing EN↔ES: translation + Piper TTS + job + API + web toggle — delegated — commit: pending
 
 ## Log
