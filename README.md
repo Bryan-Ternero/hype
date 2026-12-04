@@ -60,6 +60,9 @@ Configuration is read from environment variables. Each one has a default for loc
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Enable "Continue with Google" (both required; otherwise `/auth/google` is `404`). Setup: [docs/google-login.md](docs/google-login.md) |
 | `YTDLP_PATH` | `yt-dlp` | Path of the `yt-dlp` executable used for YouTube links. The Docker image ships it at `/usr/local/bin/yt-dlp`. Locally on Windows: `winget install yt-dlp` (it also needs `ffmpeg`) |
 | `PUBLIC_API_URL` | `http://localhost:4000` | Browser-visible API base used to build the Google `redirect_uri` (`<PUBLIC_API_URL>/auth/google/callback`); in production `https://<project>.vercel.app/api` |
+| `PIPER_PATH` | `piper` | Piper TTS executable used for clip dubbing. The Docker image ships it at `/opt/piper/piper` |
+| `PIPER_VOICES_DIR` | `<repo>/storage/piper-voices` | Folder with the voice models (`<voice>.onnx` + `<voice>.onnx.json`). Docker: `/opt/piper/voices` |
+| `DUB_DUCK_ORIGINAL` | `true` | Keep the original clip audio at ~10% volume under the dubbed voice; `false` gives the synthetic voice alone |
 | `METRICS_TOKEN` (production) | — | Without it, `/metrics` is disabled in production |
 
 Web app variables: `NEXT_PUBLIC_API_URL` (public API address, inlined at build time; default `http://localhost:4000`), `API_URL` (server-side address used by Next.js to render `/c/[id]`; falls back to `NEXT_PUBLIC_API_URL`) and `SITE_URL` / `NEXT_PUBLIC_SITE_URL` (public URL of the web app, for Open Graph links; default `http://localhost:3000`).
@@ -82,6 +85,25 @@ Limitations:
 - **Spotify exclusives** have no public RSS feed and cannot be imported (`422`). Matching is by title, so a very generic show name can occasionally pick the wrong feed.
 - **YouTube is experimental.** Downloading is done with `yt-dlp` and may break the YouTube terms of service; use it only on content you may process. YouTube often blocks datacenter IPs ("Sign in to confirm you're not a bot", HTTP 429): the job then fails with "YouTube blocked the download from this server (experimental feature)". Only single videos are accepted (playlist parameters are ignored), audio is capped at 300 MB, a download times out after 15 minutes, and live streams are rejected.
 - YouTube needs `yt-dlp` and `ffmpeg` on the machine running the worker (both are in the Docker image; `yt-dlp` is pinned in `apps/api/Dockerfile`). Locally on Windows: `winget install yt-dlp` (and `YTDLP_PATH` if it is not on `PATH`).
+
+## Clip dubbing (EN ↔ ES)
+
+Every clip of an English or Spanish episode can be dubbed into the other language (only free/open-source tools: your LLM for the translation, [Piper](https://github.com/rhasspy/piper) (MIT) for the voice, ffmpeg for the audio). The original clip is never modified.
+
+- `POST /clips/:id/dub` `{language: "es"|"en"}` (session, write rate limit) queues the `dub:<clipId>:<lang>` job → `202 {job}`. `400` if the clip is already in that language, `422 {"error":"Dubbing supports English and Spanish clips only"}` if the transcript language is neither, `404` unknown clip. The source language comes from `transcripts.language`.
+- `GET /clips/:id/dubs` → `[{language, status, progress, error, title, summary, captions, audioUrl}]` (job status plus the finished dub). `GET /clips/:id`, `/feed`, `/me/saved` and `/search` clips include `language` (source) and `dubs: [{language, audioUrl}]` for finished dubs.
+- The job makes **one** LLM call translating title, summary and every caption segment (JSON validated with zod; wrong segment count → retried). Each segment is synthesized separately (voices `es_ES-davefx-medium`, `en_US-lessac-medium`), placed at its original start time, sped up with `atempo` (max 1.5×) when longer than its slot or padded with silence otherwise, and concatenated into one mono 96 kbps MP3. Captions carry the real resulting timings. Re-dubbing replaces the previous dub and deletes its media.
+- Without Piper or the voice files the job fails with "Dubbing is not available on this server (Piper TTS missing)". Without an LLM key: "Dubbing is not configured: set LLM_API_KEY".
+- Web: clip cards and `/c/<id>` have an "Original · Español/English" toggle; a finished dub plays with translated captions and an "AI-dubbed voice" label, otherwise logged-in users get a "Dub to Spanish/English" button that polls the job.
+
+Limits: only English ↔ Spanish; Piper voices are synthetic and flat on names/acronyms; a very long translation is sped up at most 1.5× and the following segments are pushed later instead of overlapping, so a dub can end after the original clip. Synthesis runs one Piper process at a time (~200 MB peak) to fit 512 MB hosts such as Render free (not measured here). The Docker image bundles Piper `2023.11.14-2` and both voices (pinned and sha256-verified).
+
+### Local setup (Windows)
+
+1. Download [`piper_windows_amd64.zip`](https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip) (release 2023.11.14-2) and unzip it, e.g. to `C:\piper` (so `C:\piper\piper\piper.exe` exists).
+2. Download the voices from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0) — the `.onnx` and the `.onnx.json` of `es/es_ES/davefx/medium/es_ES-davefx-medium` and `en/en_US/lessac/medium/en_US-lessac-medium` — into one folder, e.g. `C:\piper\voices`.
+3. In `apps/api/.env.local`: `PIPER_PATH=C:\piper\piper\piper.exe` and `PIPER_VOICES_DIR=C:\piper\voices` (default folder: `storage/piper-voices`). You also need `ffmpeg` on `PATH` and an LLM key (`GROQ_API_KEY`).
+4. On Linux/macOS use the matching release tarball and the same voice files.
 
 ## Tests
 

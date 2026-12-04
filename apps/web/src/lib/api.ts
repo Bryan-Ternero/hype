@@ -69,6 +69,23 @@ export interface Clip {
   captions: Segment[];
   /** Relative to the API, e.g. /media/<uuid>.mp3 */
   audioUrl: string;
+  /** Source language of the clip (from the transcript); null when unknown or unsupported for dubbing. Absent on episode clip lists. */
+  language?: DubLanguage | null;
+  /** Finished dubs. Absent on episode clip lists. */
+  dubs?: { language: DubLanguage; audioUrl: string }[];
+}
+export type DubLanguage = "en" | "es";
+export const LANGUAGE_LABEL: Record<DubLanguage, string> = { en: "English", es: "Español" };
+export const LANGUAGE_NAME: Record<DubLanguage, string> = { en: "English", es: "Spanish" };
+export interface ClipDub {
+  language: DubLanguage;
+  status: JobStatus;
+  progress: string | null;
+  error: string | null;
+  title: string | null;
+  summary: string | null;
+  captions: Segment[] | null;
+  audioUrl: string | null;
 }
 export interface ClipsResponse {
   job: TranscriptResponse["job"];

@@ -11,6 +11,7 @@ import type { FetchFeed } from "./lib/rss.js";
 import { execYtDlp, type YtDlpRunner } from "./lib/youtube.js";
 import { authRoutes } from "./routes/auth.js";
 import { clipRoutes } from "./routes/clips.js";
+import { dubRoutes } from "./routes/dubs.js";
 import { importRoutes } from "./routes/import.js";
 import { episodeRoutes } from "./routes/episodes.js";
 import { metricsRoutes } from "./routes/metrics.js";
@@ -49,7 +50,7 @@ export interface RateLimitOptions {
   global: number;
   /** POST /auth/login and /auth/register, per IP. */
   auth: number;
-  /** POST /podcasts, POST /import and /episodes/:id/transcribe, per user (IP when anonymous). */
+  /** POST /podcasts, POST /import, /episodes/:id/transcribe and /clips/:id/dub, per user (IP when anonymous). */
   write: number;
   windowMs: number;
 }
@@ -172,6 +173,7 @@ export async function buildApp(opts: AppOptions) {
   await app.register(importRoutes, { prefix: "/import" });
   await app.register(episodeRoutes, { prefix: "/episodes" });
   await app.register(clipRoutes);
+  await app.register(dubRoutes);
   await app.register(socialRoutes);
   await app.register(searchRoutes);
   return app;

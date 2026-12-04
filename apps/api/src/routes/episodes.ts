@@ -9,7 +9,7 @@ import { enqueueTranscription, transcribeKey } from "../transcription/transcribe
 
 const idParams = z.object({ id: z.uuid() });
 
-const jobView = (job: Job | null) =>
+export const jobView = (job: Job | null) =>
   job
     ? { status: job.status, progress: job.progress, attempts: job.attempts, error: job.status === "failed" ? job.lastError : null }
     : { status: "none" as const, progress: null, attempts: 0, error: null };

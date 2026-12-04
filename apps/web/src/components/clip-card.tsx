@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, formatTimestamp, type FeedClip } from "@/lib/api";
-import { ClipPlayer } from "./clip-player";
+import { ClipBody } from "./clip-dub";
 import { ShareButton } from "./share-button";
 
 type Toggle = { liked: boolean; saved: boolean; likeCount: number };
@@ -41,9 +41,7 @@ export function ClipCard({ clip, loggedIn }: { clip: FeedClip; loggedIn: boolean
         <span>{clip.podcast.title}</span>
         <span className="text-white/30">· {clip.episode.title}</span>
       </Link>
-      <h3 className="mt-2 text-lg font-bold leading-tight">{clip.title}</h3>
-      <p className="mt-1 text-sm text-white/70">{clip.summary}</p>
-      <ClipPlayer audioUrl={clip.audioUrl} captions={clip.captions} />
+      <ClipBody clip={clip} loggedIn={loggedIn} variant="card" />
       <div className="mt-3 flex items-center gap-4 text-sm">
         <button
           onClick={() => toggle("like")}

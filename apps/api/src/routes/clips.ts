@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { contentTypeFor, isSafeKey } from "../clips/storage.js";
 import { clips, episodes, podcasts } from "../db/schema.js";
+import { withDubs } from "../dubs/views.js";
 
 const idParams = z.object({ id: z.uuid() });
 
@@ -54,7 +55,7 @@ export const clipRoutes: FastifyPluginAsync = async (app) => {
       .limit(1);
     if (!row) return reply.code(404).send({ error: "Clip not found" });
     return {
-      clip: clipView(row.clip),
+      clip: (await withDubs(app.db, [clipView(row.clip)]))[0],
       episode: { id: row.episode.id, title: row.episode.title, audioUrl: row.episode.audioUrl, durationSec: row.episode.durationSec, publishedAt: row.episode.publishedAt },
       podcast: { id: row.podcast.id, title: row.podcast.title, author: row.podcast.author, imageUrl: row.podcast.imageUrl },
     };

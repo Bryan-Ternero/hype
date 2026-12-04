@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { clips, episodes, podcasts, transcriptSegments } from "../db/schema.js";
+import { withDubs } from "../dubs/views.js";
 import { feedFields, feedItem } from "../lib/feed.js";
 
 const searchQuery = z.object({
@@ -49,6 +50,6 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
       )
       .limit(limit);
 
-    return { clips: clipRows.map(feedItem), moments: momentRows };
+    return { clips: await withDubs(app.db, clipRows.map(feedItem)), moments: momentRows };
   });
 };

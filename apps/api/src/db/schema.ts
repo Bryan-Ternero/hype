@@ -164,3 +164,23 @@ export const media = pgTable("media", {
   size: integer("size").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export type DubLanguage = "es" | "en";
+
+/** A clip dubbed into the other language: translated text plus synthetic-voice audio. Status lives in the jobs table (`dub:<clipId>:<lang>`). */
+export const clipDubs = pgTable(
+  "clip_dubs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clipId: uuid("clip_id").notNull().references(() => clips.id, { onDelete: "cascade" }),
+    language: text("language").$type<DubLanguage>().notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull(),
+    // Translated segments timed to the dubbed audio (0 = start of the clip).
+    captions: jsonb("captions").$type<TranscriptSegment[]>().notNull(),
+    audioKey: text("audio_key").notNull(),
+    voice: text("voice").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("clip_dubs_clip_language_idx").on(t.clipId, t.language)],
+);

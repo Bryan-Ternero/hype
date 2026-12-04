@@ -13,6 +13,11 @@ export interface Config {
   storageDriver: "disk" | "postgres";
   /** yt-dlp executable (YTDLP_PATH). */
   ytdlpPath: string;
+  /** Piper TTS executable (PIPER_PATH) and the folder with the voice models (PIPER_VOICES_DIR). */
+  piperPath: string;
+  piperVoicesDir: string;
+  /** DUB_DUCK_ORIGINAL (default true): keep the original audio at ~10% volume under the dubbed voice. */
+  dubDuckOriginal: boolean;
   trustProxy: false | number;
   metricsEnabled: boolean;
   metricsToken: string | null;
@@ -61,6 +66,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Default: <repo>/storage (this file lives in apps/api/src).
     ytdlpPath: env.YTDLP_PATH || "yt-dlp",
     storageDriver,
+    piperPath: env.PIPER_PATH || "piper",
+    piperVoicesDir: env.PIPER_VOICES_DIR || fileURLToPath(new URL("../../../storage/piper-voices", import.meta.url)),
+    dubDuckOriginal: !(env.DUB_DUCK_ORIGINAL === "false" || env.DUB_DUCK_ORIGINAL === "0"),
     storageDir: env.STORAGE_DIR ?? fileURLToPath(new URL("../../../storage", import.meta.url)),
   };
 }

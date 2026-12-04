@@ -2,6 +2,7 @@ import { and, eq, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
 import { clips, episodes, podcasts, saves } from "../db/schema.js";
+import { withDubs } from "../dubs/views.js";
 import { clipView } from "../routes/clips.js";
 
 export const feedQuery = z.object({
@@ -94,7 +95,7 @@ export async function feedPage(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    clips: page.map(feedItem),
+    clips: await withDubs(db, page.map(feedItem)),
     nextCursor: rows.length > limit && last ? encodeCursor(last.keyTs, last.clip.id) : null,
   };
 }

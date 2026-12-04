@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ClipPlayer } from "@/components/clip-player";
+import { ClipBody } from "@/components/clip-dub";
 import { ShareButton } from "@/components/share-button";
 import { formatTimestamp } from "@/lib/api";
 import { fetchPublicClip } from "@/lib/server-api";
@@ -40,9 +40,7 @@ async function ClipView({ params }: { params: PageProps<"/c/[id]">["params"] }) 
         <span>{podcast.title}</span>
         <span className="text-white/30">· {episode.title}</span>
       </Link>
-      <h1 className="mt-3 text-2xl font-bold leading-tight">{clip.title}</h1>
-      <p className="mt-2 text-white/70">{clip.summary}</p>
-      <ClipPlayer audioUrl={clip.audioUrl} captions={clip.captions} />
+      <ClipBody clip={clip} variant="page" />
       <div className="mt-4 flex items-center gap-4 text-sm">
         <ShareButton clipId={clip.id} title={clip.title} />
         <a
