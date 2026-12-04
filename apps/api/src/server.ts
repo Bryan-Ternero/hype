@@ -1,6 +1,6 @@
 import "./local-env.js";
 import { buildApp } from "./app.js";
-import { localStorage } from "./clips/storage.js";
+import { createStorage } from "./clips/storage.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { fetchFeed } from "./lib/rss.js";
@@ -15,7 +15,7 @@ const app = await buildApp({
   secureCookies: config.production,
   fetchFeed,
   ytdlp: execYtDlp(config.ytdlpPath),
-  storage: localStorage(config.storageDir),
+  storage: createStorage(config, db),
   trustProxy: config.trustProxy,
   metricsEnabled: config.metricsEnabled,
   metricsToken: config.metricsToken,

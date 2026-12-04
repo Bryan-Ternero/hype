@@ -9,6 +9,8 @@ export interface Config {
   transcribe: { apiKey: string | null; baseUrl: string; model: string };
   llm: { apiKey: string | null; baseUrl: string; model: string };
   storageDir: string;
+  /** `disk` (STORAGE_DIR) or `postgres` (media table; for hosts without a persistent disk). */
+  storageDriver: "disk" | "postgres";
   /** yt-dlp executable (YTDLP_PATH). */
   ytdlpPath: string;
   trustProxy: false | number;
@@ -27,6 +29,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (jwtSecret.length < 32 && production) {
     throw new Error("JWT_SECRET must be set to at least 32 characters in production");
   }
+  const storageDriver = env.STORAGE_DRIVER ?? "disk";
+  if (storageDriver !== "disk" && storageDriver !== "postgres") throw new Error("STORAGE_DRIVER must be `disk` or `postgres`");
   return {
     port: Number(env.PORT ?? 4000),
     databaseUrl: env.DATABASE_URL ?? "postgres://hype:hype@localhost:5433/hype",
@@ -56,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         : null,
     // Default: <repo>/storage (this file lives in apps/api/src).
     ytdlpPath: env.YTDLP_PATH || "yt-dlp",
+    storageDriver,
     storageDir: env.STORAGE_DIR ?? fileURLToPath(new URL("../../../storage", import.meta.url)),
   };
 }

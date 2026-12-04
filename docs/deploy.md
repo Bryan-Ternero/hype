@@ -1,4 +1,6 @@
-# Deploy runbook (free tier)
+# Deploy runbook (free tier) — Fly.io alternative
+
+> The primary free path is now **Render**: see [deploy-render.md](deploy-render.md). This page documents Fly.io (disk storage, `fly.toml`), which keeps working.
 
 Web on **Vercel**, API + worker on **Fly.io** (one app, one machine), Postgres on **Neon**, AI on **Groq**.
 

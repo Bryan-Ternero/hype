@@ -52,6 +52,7 @@ Configuration is read from environment variables. Each one has a default for loc
 | `LLM_API_KEY` | — | Key for an OpenAI-compatible chat API. Without it, highlight jobs fail at once with "Highlights are not configured: set LLM_API_KEY" (before downloading anything) |
 | `LLM_BASE_URL` | `https://api.openai.com/v1` | |
 | `LLM_MODEL` | `gpt-4o-mini` | |
+| `STORAGE_DRIVER` | `disk` | `disk` (STORAGE_DIR) or `postgres` (clips in the `media` table) |
 | `STORAGE_DIR` | `<repo>/storage` | Where cut clips are stored (git-ignored) |
 | `METRICS_TOKEN` | — | When set, `GET /metrics` requires `Authorization: Bearer <token>`; otherwise it is public |
 | `COST_PER_AUDIO_MINUTE` | `0.006` | USD per transcribed minute, used for the cost estimate in `/metrics` |
@@ -177,9 +178,11 @@ Job counts are grouped by type and status; processing time is the transcription 
 
 ## Deploy
 
-Free-tier setup: **web** on Vercel, **API + worker** on Fly.io (one app, one machine, config in [`fly.toml`](fly.toml)), **Postgres** on Neon, AI on Groq. The browser only talks to the Vercel domain: `/api/*` is a Vercel rewrite to the API (`API_PROXY_TARGET`), so the session cookie stays first-party. Step-by-step commands, Vercel project settings and a smoke-test checklist: **[docs/deploy.md](docs/deploy.md)**.
+Free-tier setup (primary): **web** on Vercel, **API + worker** on a Render free web service (one service, config in [`render.yaml`](render.yaml); clip audio is stored in Postgres with `STORAGE_DRIVER=postgres`, since Render free has no disk), **Postgres** on Neon, AI on Groq. The browser only talks to the Vercel domain: `/api/*` is a Vercel rewrite to the API (`API_PROXY_TARGET`), so the session cookie stays first-party. Click-by-click steps, Vercel wiring and a smoke-test checklist: **[docs/deploy-render.md](docs/deploy-render.md)** (expect a ~30–60 s cold start after 15 min idle).
 
-Other hosts: the API image (`apps/api/Dockerfile`, build context: repository root) runs the API by default, the worker with `node --import tsx src/worker.ts`, both together with `src/start-all.ts`; run `node --import tsx src/db/migrate.ts` before each release. API and worker must share the same `STORAGE_DIR` volume. The web can also be built from `apps/web/Dockerfile` (set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SITE_URL` at build time).
+Alternative: **Fly.io** (one app, one machine with a volume, config in [`fly.toml`](fly.toml), default `STORAGE_DRIVER=disk`): **[docs/deploy.md](docs/deploy.md)**.
+
+Other hosts: the API image (`apps/api/Dockerfile`, build context: repository root) runs the API by default, the worker with `node --import tsx src/worker.ts`, both together with `src/start-all.ts`; run `node --import tsx src/db/migrate.ts` before each release. With the default `STORAGE_DRIVER=disk`, API and worker must share the same `STORAGE_DIR` volume; with `STORAGE_DRIVER=postgres` clips live in the `media` table and no volume is needed. Set `MIGRATE_ON_START=true` to run migrations when `start-all.ts` boots. The web can also be built from `apps/web/Dockerfile` (set `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SITE_URL` at build time).
 
 Whole stack locally with Docker (Postgres, migrations, API, worker, web):
 

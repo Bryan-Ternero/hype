@@ -5,7 +5,8 @@
 #   docker run hype-api                                          # API on :4000
 #   docker run hype-api node --import tsx src/worker.ts          # queue worker
 #   docker run hype-api node --import tsx src/db/migrate.ts      # apply migrations
-#   docker run hype-api node --import tsx src/start-all.ts       # API + worker in one container (Fly.io)
+#   docker run hype-api node --import tsx src/start-all.ts       # API + worker in one container (Fly.io, Render)
+#   Render free has no /data volume: set STORAGE_DRIVER=postgres (clips in the media table) and MIGRATE_ON_START=true.
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app

@@ -1,0 +1,41 @@
+# Render Blueprint: API + worker in ONE free web service (no persistent disk, sleeps after ~15 min idle).
+# Clip audio lives in Postgres (STORAGE_DRIVER=postgres). See docs/deploy-render.md.
+services:
+  - type: web
+    name: hype-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    # Free plan has no preDeployCommand: migrations run at container start (MIGRATE_ON_START).
+    dockerCommand: node --import tsx src/start-all.ts
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: STORAGE_DRIVER
+        value: postgres
+      - key: MIGRATE_ON_START
+        value: "true"
+      - key: WEB_ORIGIN
+        value: https://hype-three-dun.vercel.app
+      # Browser-visible API base (through the Vercel rewrite); builds the Google OAuth redirect_uri.
+      - key: PUBLIC_API_URL
+        value: https://hype-three-dun.vercel.app/api
+      # Secrets: typed in the Render dashboard when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

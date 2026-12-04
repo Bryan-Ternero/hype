@@ -164,6 +164,7 @@ export async function buildApp(opts: AppOptions) {
     return reply.code(status).send({ error: status === 500 ? "Internal server error" : "Bad request" });
   });
 
+  app.get("/", async () => ({ name: "Hype API", app: opts.webOrigin, health: "/health" }));
   app.get("/health", async () => ({ ok: true }));
   if (opts.metricsEnabled ?? true) await app.register(metricsRoutes, { token: opts.metricsToken || null, costPerAudioMinute: opts.costPerAudioMinute ?? 0.006 });
   await app.register(authRoutes, { prefix: "/auth" });

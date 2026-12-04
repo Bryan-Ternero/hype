@@ -1,8 +1,12 @@
 import { createReadStream } from "node:fs";
-import { copyFile, mkdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
+import { Readable } from "node:stream";
+import { eq, sql } from "drizzle-orm";
+import type { Config } from "../config.js";
+import type { Db } from "../db/client.js";
+import { media } from "../db/schema.js";
 
 /** Where cut clips live. Local disk today; an S3/R2 implementation can plug in later. */
 export interface Storage {
@@ -49,4 +53,61 @@ export function localStorage(dir: string): Storage {
       return createReadStream(join(dir, key), range);
     },
   };
+}
+
+/** Bytes per query when streaming a whole object, so memory stays bounded. */
+const CHUNK = 256 * 1024;
+
+/**
+ * Objects stored in the `media` table (bytea). For hosts without a persistent disk (Render free).
+ * Reads use `substring(bytes from x for y)` so a range request never loads the whole file.
+ */
+export function postgresStorage(db: Db): Storage {
+  const slice = async (key: string, from: number, len: number) => {
+    const [row] = await db
+      .select({ chunk: sql<Uint8Array>`substring(${media.bytes} from ${from} for ${len})`.mapWith((v) => Buffer.from(v as Uint8Array)) })
+      .from(media)
+      .where(eq(media.key, key));
+    return row ? row.chunk : null;
+  };
+  return {
+    async save(key, sourcePath) {
+      assertSafe(key);
+      const bytes = await readFile(sourcePath);
+      await db
+        .insert(media)
+        .values({ key, contentType: contentTypeFor(key), bytes, size: bytes.length })
+        .onConflictDoUpdate({ target: media.key, set: { contentType: contentTypeFor(key), bytes, size: bytes.length } });
+    },
+    async remove(key) {
+      assertSafe(key);
+      await db.delete(media).where(eq(media.key, key));
+    },
+    async size(key) {
+      if (!isSafeKey(key)) return null;
+      const [row] = await db.select({ size: media.size }).from(media).where(eq(media.key, key));
+      return row ? row.size : null;
+    },
+    read(key, range) {
+      assertSafe(key);
+      return Readable.from(
+        (async function* () {
+          let pos = range?.start ?? 0;
+          const last = range?.end ?? Number.POSITIVE_INFINITY; // inclusive
+          while (pos <= last) {
+            const chunk = await slice(key, pos + 1, Math.min(CHUNK, last - pos + 1)); // SQL offsets are 1-based
+            if (!chunk || chunk.length === 0) return;
+            yield chunk;
+            pos += chunk.length;
+          }
+        })(),
+        { objectMode: false },
+      );
+    },
+  };
+}
+
+/** Storage chosen by STORAGE_DRIVER (`disk` uses STORAGE_DIR). */
+export function createStorage(config: Pick<Config, "storageDriver" | "storageDir">, db: Db): Storage {
+  return config.storageDriver === "postgres" ? postgresStorage(db) : localStorage(config.storageDir);
 }

@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { buildApp } from "./app.js";
-import { localStorage } from "./clips/storage.js";
+import { createStorage } from "./clips/storage.js";
 import { loadConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import * as schema from "./db/schema.js";
@@ -25,7 +25,7 @@ const app = await buildApp({
   secureCookies: false,
   fetchFeed,
   ytdlp: execYtDlp(config.ytdlpPath),
-  storage: localStorage(config.storageDir),
+  storage: createStorage(config, db as unknown as Db),
   metricsToken: config.metricsToken,
   costPerAudioMinute: config.costPerAudioMinute,
   google: config.google,
@@ -35,4 +35,4 @@ await app.listen({ port: config.port, host: "127.0.0.1" });
 console.log(`In-memory API ready on http://localhost:${config.port}`);
 
 // In-memory mode has a single process, so the worker runs alongside the API.
-void runWorker(db as unknown as Db, createHandlers(config), { pollMs: 1000 });
+void runWorker(db as unknown as Db, createHandlers(config, createStorage(config, db as unknown as Db)), { pollMs: 1000 });
