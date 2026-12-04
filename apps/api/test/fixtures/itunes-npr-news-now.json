@@ -1,0 +1,5 @@
+{"resultCount":3,"results":[
+{"wrapperType":"track","kind":"podcast","artistName":"NPR","collectionId":1320118593,"collectionName":"NPR Politics Podcast","feedUrl":"https://feeds.npr.org/510310/podcast.xml"},
+{"wrapperType":"track","kind":"podcast","artistName":"NPR","collectionId":121493675,"trackId":121493675,"collectionName":"NPR News Now","trackName":"NPR News Now","feedUrl":"https://feeds.npr.org/500005/podcast.xml","country":"USA","primaryGenreName":"Daily News"},
+{"wrapperType":"track","kind":"podcast","artistName":"Someone","collectionId":1,"collectionName":"News Now Daily","feedUrl":"https://other.example.com/news.xml"}
+]}

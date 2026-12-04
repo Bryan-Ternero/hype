@@ -48,7 +48,14 @@ export function execYtDlp(binary: string): YtDlpRunner {
     });
 }
 
-export const isBlockedByYouTube = (stderr: string) => /sign in to confirm|not a bot|http error 429|too many requests/i.test(stderr);
+export const isBlockedByYouTube = (stderr: string) =>
+  /sign in to confirm|not a bot|http error 429|too many requests|login_required|try again later|--cookies/i.test(stderr);
+export const isUnavailableOnYouTube = (stderr: string) => /private video|video unavailable|not available|removed|terminated|members-only/i.test(stderr);
+
+export const YOUTUBE_IMPORT_BLOCKED_MESSAGE = "YouTube blocked this server (experimental feature). Try again later or use an RSS/Spotify link";
+export const YOUTUBE_UNAVAILABLE_MESSAGE = "This YouTube video is unavailable";
+const STDERR_TAIL = 1000;
+export type YtDlpLog = (msg: string, fields: { stderrTail: string; kind: string }) => void;
 
 export interface YouTubeVideo {
   videoId: string;
@@ -71,15 +78,17 @@ export class YouTubeLookupError extends Error {
 }
 
 /** Reads single-video metadata with yt-dlp (never a playlist). */
-export async function fetchYouTubeVideo(run: YtDlpRunner, videoId: string): Promise<YouTubeVideo> {
+export async function fetchYouTubeVideo(run: YtDlpRunner, videoId: string, log?: YtDlpLog): Promise<YouTubeVideo> {
   if (!isVideoId(videoId)) throw new YouTubeLookupError("Invalid YouTube video id", 422);
   let stdout: string;
   try {
     stdout = await run(["--dump-single-json", "--no-playlist", "--no-warnings", "--", watchUrl(videoId)], { timeoutMs: 60_000 });
   } catch (err) {
     if (err instanceof YtDlpError) {
+      log?.("yt-dlp metadata failed", { stderrTail: err.stderr.slice(-STDERR_TAIL), kind: err.kind });
       if (err.kind === "missing") throw new YouTubeLookupError("YouTube import is not available on this server (yt-dlp is not installed)", 503);
-      if (isBlockedByYouTube(err.stderr)) throw new YouTubeLookupError(YOUTUBE_BLOCKED_MESSAGE, 422);
+      if (isBlockedByYouTube(err.stderr)) throw new YouTubeLookupError(YOUTUBE_IMPORT_BLOCKED_MESSAGE, 422);
+      if (isUnavailableOnYouTube(err.stderr)) throw new YouTubeLookupError(YOUTUBE_UNAVAILABLE_MESSAGE, 422);
     }
     throw new YouTubeLookupError("Could not read this YouTube video", 422);
   }
@@ -138,7 +147,7 @@ export function makeDownloadYouTube(run: YtDlpRunner): DownloadYouTube {
         if (err.kind === "missing") throw new PermanentJobError("YouTube download is not available on this server (yt-dlp is not installed)");
         if (isBlockedByYouTube(err.stderr)) throw new PermanentJobError(YOUTUBE_BLOCKED_MESSAGE);
         if (err.kind === "timeout") throw new Error("YouTube download timed out");
-        if (/private video|video unavailable|not available|removed|terminated|members-only/i.test(err.stderr)) {
+        if (isUnavailableOnYouTube(err.stderr)) {
           throw new PermanentJobError("This YouTube video is unavailable");
         }
       }

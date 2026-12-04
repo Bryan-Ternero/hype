@@ -35,7 +35,10 @@ export const importRoutes: FastifyPluginAsync = async (app) => {
       try {
         resolved = await resolveSpotify(link, { fetch: app.httpFetch, fetchFeed: app.fetchFeed });
       } catch (err) {
-        if (err instanceof SpotifyLookupError) return reply.code(422).send({ error: err.message });
+        if (err instanceof SpotifyLookupError) {
+          if (err.status === 502) req.log.warn({ err: err.cause instanceof Error ? err.cause.message : err.message }, "spotify lookup failed");
+          return reply.code(err.status).send({ error: err.message });
+        }
         throw err;
       }
       if (!resolved) return reply.code(422).send({ error: SPOTIFY_EXCLUSIVE_MESSAGE });
@@ -57,9 +60,9 @@ export const importRoutes: FastifyPluginAsync = async (app) => {
     // YouTube (experimental): one synthetic podcast per channel, one episode per video.
     let video;
     try {
-      video = await fetchYouTubeVideo(app.ytdlp, link.videoId);
+      video = await fetchYouTubeVideo(app.ytdlp, link.videoId, (msg, fields) => req.log.warn(fields, msg));
     } catch (err) {
-      if (err instanceof YouTubeLookupError) return reply.code(err.status).send({ error: err.message });
+      if (err instanceof YouTubeLookupError) return reply.code(err.status).send({ error: err.message, experimental: true });
       throw err;
     }
     const feedUrl = `youtube:channel:${video.channelId}`;

@@ -97,9 +97,10 @@ function fakeWeb(opts: { showTitle?: string; episodeTitle?: string; itunes?: unk
       const url = String(input);
       requests.push(url);
       if (url.startsWith("https://open.spotify.com/oembed")) {
-        const target = new URL(url).searchParams.get("url") ?? "";
-        if (target.includes("/show/")) return opts.showTitle ? json({ title: opts.showTitle }) : new Response("nope", { status: 404 });
         return opts.episodeTitle ? json({ title: opts.episodeTitle }) : new Response("nope", { status: 404 });
+      }
+      if (url.startsWith("https://open.spotify.com/show/")) {
+        return opts.showTitle ? new Response(`<meta property="og:title" content="${opts.showTitle}"/>`, { status: 200 }) : new Response("nope", { status: 404 });
       }
       if (url.startsWith("https://open.spotify.com/episode/")) {
         const show = opts.episodeShow;
@@ -178,7 +179,7 @@ describe("POST /import", () => {
       expect(body).toMatchObject({ kind: "spotify", podcast: { title: "Dev Talks", feedUrl: FEED_URL }, episodesImported: 2 });
       expect(body).not.toHaveProperty("episodeId");
       expect(ctx.fetched).toEqual([FEED_URL]);
-      expect(web.requests[0]).toBe(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/show/${SHOW}`)}`);
+      expect(web.requests[0]).toBe(`https://open.spotify.com/show/${SHOW}`);
       expect(web.requests[1]).toContain("https://itunes.apple.com/search?media=podcast");
       expect(web.requests[1]).toContain("term=Dev%20Talks");
       expect((await post(ctx, cookie, `spotify:show:${SHOW}`)).statusCode).toBe(200);
@@ -290,7 +291,7 @@ describe("POST /import", () => {
       const { cookie } = await registerUser(ctx.app);
       const blocked = await post(ctx, cookie, `https://youtu.be/${VID}`);
       expect(blocked.statusCode).toBe(422);
-      expect(blocked.json()).toEqual({ error: "YouTube blocked the download from this server (experimental feature)" });
+      expect(blocked.json()).toEqual({ error: "YouTube blocked this server (experimental feature). Try again later or use an RSS/Spotify link", experimental: true });
       ctx.app.ytdlp = async () => { throw new YtDlpError("yt-dlp is not installed", "", "missing"); };
       expect((await post(ctx, cookie, `https://youtu.be/${VID}`)).statusCode).toBe(503);
       ctx.app.ytdlp = async () => meta({ id: "zzzzzzzzzzz" });
