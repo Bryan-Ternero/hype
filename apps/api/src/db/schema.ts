@@ -3,11 +3,8 @@ import { customType, index, integer, jsonb, pgTable, primaryKey, real, text, tim
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
-  // Null for accounts created through Google login that never set a password.
+  // Nullable: accounts created through the removed Google login may have no password (they get the generic 401).
   passwordHash: text("password_hash"),
-  googleSub: text("google_sub").unique(),
-  name: text("name"),
-  avatarUrl: text("avatar_url"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -19,6 +16,8 @@ export const podcasts = pgTable("podcasts", {
   author: text("author"),
   imageUrl: text("image_url"),
   siteUrl: text("site_url"),
+  /** Spotify show id this podcast was resolved from (cache for repeat pastes). */
+  spotifyId: text("spotify_id").unique(),
   source: text("source", { enum: ["rss", "youtube"] }).notNull().default("rss"),
   importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

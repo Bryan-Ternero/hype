@@ -20,7 +20,6 @@ const app = await buildApp({
   metricsEnabled: config.metricsEnabled,
   metricsToken: config.metricsToken,
   costPerAudioMinute: config.costPerAudioMinute,
-  google: config.google,
   logger: true,
 });
 app.addHook("onClose", close);

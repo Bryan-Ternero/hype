@@ -96,14 +96,45 @@ export class SpotifyLookupError extends Error {
   }
 }
 
+export const RESOLVE_TIMEOUT_MESSAGE = "The link took too long to resolve, try again";
+
+/** The overall deadline of a resolution expired (answered as 504). */
+export class ResolveTimeoutError extends Error {
+  constructor() {
+    super(RESOLVE_TIMEOUT_MESSAGE);
+  }
+}
+
 const UNREACHABLE_SPOTIFY = "Could not reach Spotify, try again";
 const UNREACHABLE_ITUNES = "Could not reach iTunes, try again";
 const UNREACHABLE_FEED = "Could not reach the podcast's RSS feed, try again";
 const UNREADABLE_SPOTIFY = "Could not read this Spotify link";
 
+export interface ResolveTimeouts {
+  spotify: number;
+  itunes: number;
+  /** Per candidate feed. */
+  feed: number;
+}
+export const DEFAULT_RESOLVE_TIMEOUTS: ResolveTimeouts = { spotify: 4000, itunes: 4000, feed: 6000 };
+
+/** What was happening when a resolution failed; logged by the route (no secrets, no URLs). */
+export interface ResolveTrace {
+  stage: "spotify-embed" | "spotify-page" | "spotify-oembed" | "spotify-episode-page" | "itunes" | "feed";
+  upstreamStatus: number | null;
+  parsedName: string | null;
+  candidateCount: number | null;
+}
+export const newTrace = (): ResolveTrace => ({ stage: "spotify-embed", upstreamStatus: null, parsedName: null, candidateCount: null });
+
 export interface SpotifyDeps {
   fetch: typeof fetch;
-  fetchFeed: FetchFeed;
+  /** `signal` aborts the download; it is also raced, so a fetcher that ignores it cannot stall a resolution. */
+  fetchFeed: (url: string, opts?: { signal?: AbortSignal }) => Promise<ParsedFeed>;
+  /** Overall deadline: aborting it makes the resolution throw ResolveTimeoutError. */
+  signal?: AbortSignal;
+  trace?: ResolveTrace;
+  timeouts?: Partial<ResolveTimeouts>;
 }
 
 export interface SpotifyResolution {
@@ -115,19 +146,60 @@ export interface SpotifyResolution {
 
 const HEADERS = { "user-agent": "HypeBot/0.1" };
 
-/** GET that separates "the upstream said no such thing" (notFound) from "could not reach it" (SpotifyLookupError 502). */
-async function getText(f: typeof fetch, url: string, headers: Record<string, string>, unreachable: string): Promise<{ status: number; text: string }> {
-  let res: Response;
+/** Rejects as soon as `signal` aborts, even if `p` never settles. */
+export function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      p.catch(() => {});
+      return reject(signal.reason ?? new Error("aborted"));
+    }
+    const onAbort = () => reject(signal.reason ?? new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+interface Ctx {
+  f: typeof fetch;
+  fetchFeed: SpotifyDeps["fetchFeed"];
+  deadline: AbortSignal | undefined;
+  trace: ResolveTrace;
+  timeouts: ResolveTimeouts;
+}
+
+function hopSignal(ctx: Ctx, ms: number): AbortSignal {
+  const t = AbortSignal.timeout(ms);
+  return ctx.deadline ? AbortSignal.any([ctx.deadline, t]) : t;
+}
+
+/** GET that separates "the upstream said no such thing" (status 404/400, empty text) from "could not reach it" (SpotifyLookupError 502). */
+async function getText(
+  ctx: Ctx,
+  url: string,
+  headers: Record<string, string>,
+  unreachable: string,
+  ms: number,
+): Promise<{ status: number; text: string }> {
+  const signal = hopSignal(ctx, ms);
   try {
-    res = await f(url, { signal: AbortSignal.timeout(10_000), headers: { ...HEADERS, ...headers } });
+    const res = await abortable(ctx.f(url, { signal, headers: { ...HEADERS, ...headers } }), signal);
+    ctx.trace.upstreamStatus = res.status;
+    if (res.status === 404 || res.status === 400) return { status: res.status, text: "" };
+    if (!res.ok) throw new SpotifyLookupError(unreachable, 502, { cause: new Error(`HTTP ${res.status}`) });
+    return { status: res.status, text: await abortable(res.text(), signal) };
   } catch (cause) {
-    throw new SpotifyLookupError(unreachable, 502, { cause });
-  }
-  if (res.status === 404 || res.status === 400) return { status: res.status, text: "" };
-  if (!res.ok) throw new SpotifyLookupError(unreachable, 502, { cause: new Error(`HTTP ${res.status}`) });
-  try {
-    return { status: res.status, text: await res.text() };
-  } catch (cause) {
+    if (ctx.deadline?.aborted) throw new ResolveTimeoutError();
+    if (cause instanceof SpotifyLookupError) throw cause;
     throw new SpotifyLookupError(unreachable, 502, { cause });
   }
 }
@@ -158,33 +230,190 @@ export function parseShowName(html: string): string | null {
   return name && !GENERIC_SPOTIFY_TITLE.test(name) && !/page not found/i.test(name) ? name : null;
 }
 
+/**
+ * Show name from open.spotify.com/embed/show/<id>. Its embedded JSON (`__NEXT_DATA__`) holds an `entity`: for a show its `name`,
+ * for the latest episode (what the embed usually shows) its `subtitle` is the show name. Falls back to og:title and to
+ * "<episode> - <show> | Spotify".
+ */
+export function parseEmbedShowName(html: string): string | null {
+  const head = html.slice(0, 400_000);
+  const data = /<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i.exec(head);
+  if (data) {
+    try {
+      const entity = (JSON.parse(data[1]) as { props?: { pageProps?: { state?: { data?: { entity?: Record<string, unknown> } } } } }).props?.pageProps?.state?.data?.entity;
+      const pick = entity?.type === "show" ? entity.name : entity?.subtitle;
+      if (typeof pick === "string" && pick.trim()) return pick.trim();
+    } catch {
+      // fall through to the meta tags
+    }
+  }
+  const og = metaContent(head, "og:title");
+  if (og && !GENERIC_SPOTIFY_TITLE.test(og) && !/^spotify$/i.test(og)) return og;
+  const t = /<title[^>]*>([^<]*)<\/title>/i.exec(head);
+  const m = t && /\s-\s([^-|]+?)\s*\|\s*Spotify\s*$/i.exec(decodeEntities(t[1]));
+  return m ? m[1].trim() : null;
+}
+
+/** The name as published first, then (when different) without noise like "| Podcast on Spotify" or a trailing "Podcast". */
+export function showNameVariants(name: string): string[] {
+  const full = name.trim();
+  const stripped = full
+    .replace(/\s*\|.*$/, "")
+    .replace(/\s*[-–—:]?\s*\(?\bpodcast\)?\s*$/i, "")
+    .trim();
+  return stripped && stripped !== full ? [full, stripped] : [full];
+}
+
 /** Show name of a Spotify episode, read best-effort from the public page's og:description. */
-async function episodeShowName(f: typeof fetch, id: string): Promise<string | null> {
+async function episodeShowName(ctx: Ctx, id: string): Promise<string | null> {
   try {
-    const { text } = await getText(f, `https://open.spotify.com/episode/${id}`, { "accept-language": "en" }, UNREACHABLE_SPOTIFY);
+    const { text } = await getText(ctx, `https://open.spotify.com/episode/${id}`, { "accept-language": "en" }, UNREACHABLE_SPOTIFY, ctx.timeouts.spotify);
     const desc = metaContent(text.slice(0, 300_000), "og:description");
     const show = desc && /Listen to this episode from (.+?) on Spotify/i.exec(desc);
     return show ? show[1] : null;
-  } catch {
+  } catch (err) {
+    if (err instanceof ResolveTimeoutError) throw err;
     return null;
+  }
+}
+
+/** Show name of a show link: embed page first, then the show page. */
+async function showNameOf(ctx: Ctx, id: string): Promise<string> {
+  const sources = [
+    { stage: "spotify-embed" as const, url: `https://open.spotify.com/embed/show/${id}`, parse: parseEmbedShowName },
+    { stage: "spotify-page" as const, url: `https://open.spotify.com/show/${id}`, parse: parseShowName },
+  ];
+  let unreachable = false;
+  for (const src of sources) {
+    ctx.trace.stage = src.stage;
+    try {
+      const page = await getText(ctx, src.url, { "accept-language": "en" }, UNREACHABLE_SPOTIFY, ctx.timeouts.spotify);
+      const name = page.status === 200 ? src.parse(page.text) : null;
+      if (name) {
+        ctx.trace.parsedName = name;
+        return name;
+      }
+    } catch (err) {
+      if (!(err instanceof SpotifyLookupError)) throw err;
+      unreachable = true;
+    }
+  }
+  // An unreachable hop proves nothing about the link; only two readable pages without a name make it unreadable.
+  throw unreachable ? new SpotifyLookupError(UNREACHABLE_SPOTIFY, 502) : new SpotifyLookupError(UNREADABLE_SPOTIFY);
+}
+
+interface Candidate {
+  name: string;
+  feedUrl: string;
+  score: number;
+}
+
+async function searchItunes(ctx: Ctx, term: string): Promise<{ collectionName?: unknown; feedUrl?: unknown }[]> {
+  ctx.trace.stage = "itunes";
+  const res = await getText(
+    ctx,
+    `https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=${encodeURIComponent(term)}`,
+    { accept: "application/json" },
+    UNREACHABLE_ITUNES,
+    ctx.timeouts.itunes,
+  );
+  if (res.status !== 200) return [];
+  try {
+    const data = JSON.parse(res.text) as { results?: unknown };
+    return Array.isArray(data.results) ? data.results : [];
+  } catch (cause) {
+    throw new SpotifyLookupError(UNREACHABLE_ITUNES, 502, { cause });
+  }
+}
+
+/** iTunes podcasts whose name is >= 0.6 similar to the show name (or to its normalized variant). Without a name, the top results unscored. */
+async function findCandidates(ctx: Ctx, terms: string[], showName: string | null): Promise<Candidate[]> {
+  const names = showName ? showNameVariants(showName) : [];
+  for (const term of terms) {
+    const results = await searchItunes(ctx, term);
+    const candidates = results
+      .flatMap((r) =>
+        typeof r.collectionName === "string" && typeof r.feedUrl === "string" && /^https?:\/\//i.test(r.feedUrl)
+          ? [{ name: r.collectionName, feedUrl: r.feedUrl, score: names.length ? Math.max(...names.map((n) => titleSimilarity(n, r.collectionName as string))) : 0 }]
+          : [],
+      )
+      .filter((c) => !showName || c.score >= MIN_SHOW_SIMILARITY)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    ctx.trace.candidateCount = candidates.length;
+    if (candidates.length > 0) return candidates;
+  }
+  return [];
+}
+
+/**
+ * Fetches every candidate feed at once (each with its own timeout); the first one that `accept`s wins and the rest are aborted.
+ * Also returns how many feeds failed to load.
+ */
+async function firstValidFeed(
+  ctx: Ctx,
+  candidates: Candidate[],
+  accept: (feed: ParsedFeed) => { episodeGuid: string | null } | null,
+): Promise<{ winner: SpotifyResolution | null; failures: number }> {
+  if (candidates.length > 0) ctx.trace.stage = "feed";
+  const cancel = new AbortController();
+  let failures = 0;
+  const attempts = candidates.map(async (c): Promise<SpotifyResolution | null> => {
+    const signal = AbortSignal.any([hopSignal(ctx, ctx.timeouts.feed), cancel.signal]);
+    let feed: ParsedFeed;
+    try {
+      feed = await abortable(ctx.fetchFeed(c.feedUrl, { signal }), signal);
+    } catch {
+      if (ctx.deadline?.aborted) throw new ResolveTimeoutError();
+      failures++;
+      return null;
+    }
+    const hit = accept(feed);
+    return hit ? { feedUrl: c.feedUrl, feed, episodeGuid: hit.episodeGuid } : null;
+  });
+  try {
+    const winner = await new Promise<SpotifyResolution | null>((resolve, reject) => {
+      let pending = attempts.length;
+      if (pending === 0) return resolve(null);
+      for (const a of attempts) {
+        a.then((r) => {
+          if (r) resolve(r);
+          else if (--pending === 0) resolve(null);
+        }, reject);
+      }
+    });
+    return { winner, failures };
+  } finally {
+    cancel.abort();
   }
 }
 
 /**
  * Finds the public RSS feed of a Spotify show/episode through Spotify + the iTunes Search API. Null when there is none.
- * Note: the oEmbed title of a *show* is its latest episode title, so the show name comes from the show page.
+ * Show names come from the embed page, then the show page (the oEmbed title of a *show* is its latest episode title);
+ * oEmbed is only used for episode titles. Throws ResolveTimeoutError when `deps.signal` aborts.
  */
 export async function resolveSpotify(ref: Extract<LinkRef, { kind: "spotify" }>, deps: SpotifyDeps): Promise<SpotifyResolution | null> {
+  const ctx: Ctx = {
+    f: deps.fetch,
+    fetchFeed: deps.fetchFeed,
+    deadline: deps.signal,
+    trace: deps.trace ?? newTrace(),
+    timeouts: { ...DEFAULT_RESOLVE_TIMEOUTS, ...deps.timeouts },
+  };
   const canonical = `https://open.spotify.com/${ref.type}/${ref.id}`;
-  let title: string;
+
+  let title = "";
   let showName: string | null;
   if (ref.type === "show") {
-    const page = await getText(deps.fetch, canonical, { "accept-language": "en" }, UNREACHABLE_SPOTIFY);
-    showName = page.status === 200 ? parseShowName(page.text) : null;
-    if (!showName) throw new SpotifyLookupError(UNREADABLE_SPOTIFY);
+    showName = await showNameOf(ctx, ref.id);
     title = showName;
   } else {
-    const res = await getText(deps.fetch, `https://open.spotify.com/oembed?url=${encodeURIComponent(canonical)}`, { accept: "application/json" }, UNREACHABLE_SPOTIFY);
+    ctx.trace.stage = "spotify-oembed";
+    const [res, name] = await Promise.all([
+      getText(ctx, `https://open.spotify.com/oembed?url=${encodeURIComponent(canonical)}`, { accept: "application/json" }, UNREACHABLE_SPOTIFY, ctx.timeouts.spotify),
+      episodeShowName(ctx, ref.id),
+    ]);
     let oembed: { title?: unknown } = {};
     try {
       oembed = res.status === 200 ? (JSON.parse(res.text) as { title?: unknown }) : {};
@@ -193,53 +422,21 @@ export async function resolveSpotify(ref: Extract<LinkRef, { kind: "spotify" }>,
     }
     if (typeof oembed.title !== "string" || !oembed.title.trim()) throw new SpotifyLookupError(UNREADABLE_SPOTIFY);
     title = oembed.title.trim();
-    showName = await episodeShowName(deps.fetch, ref.id);
+    showName = name;
+    ctx.trace.parsedName = name;
   }
 
-  const term = showName ?? title;
-  let results: { collectionName?: unknown; feedUrl?: unknown }[] = [];
-  const itunes = await getText(
-    deps.fetch,
-    `https://itunes.apple.com/search?media=podcast&entity=podcast&limit=10&term=${encodeURIComponent(term)}`,
-    { accept: "application/json" },
-    UNREACHABLE_ITUNES,
-  );
-  if (itunes.status === 200) {
-    try {
-      const data = JSON.parse(itunes.text) as { results?: unknown };
-      if (Array.isArray(data.results)) results = data.results;
-    } catch (cause) {
-      throw new SpotifyLookupError(UNREACHABLE_ITUNES, 502, { cause });
-    }
-  }
-
-  const candidates = results
-    .flatMap((r) =>
-      typeof r.collectionName === "string" && typeof r.feedUrl === "string" && /^https?:\/\//i.test(r.feedUrl)
-        ? [{ name: r.collectionName, feedUrl: r.feedUrl, score: showName ? titleSimilarity(showName, r.collectionName) : 0 }]
-        : [],
-    )
-    .filter((c) => !showName || c.score >= MIN_SHOW_SIMILARITY)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-
-  let feedFailures = 0;
-  for (const c of candidates) {
-    let feed: ParsedFeed;
-    try {
-      feed = await deps.fetchFeed(c.feedUrl);
-    } catch {
-      feedFailures++;
-      continue;
-    }
-    if (ref.type === "show") return { feedUrl: c.feedUrl, feed, episodeGuid: null };
+  const candidates = await findCandidates(ctx, showName ? showNameVariants(showName) : [title], showName);
+  const { winner, failures } = await firstValidFeed(ctx, candidates, (feed) => {
+    if (ref.type === "show") return { episodeGuid: null };
     const match = bestEpisode(feed, title);
     // Without a show name the candidate is only trusted if it really contains the episode.
-    if (match && (showName || match.score >= 0.8)) return { feedUrl: c.feedUrl, feed, episodeGuid: match.guid };
-    if (showName) return { feedUrl: c.feedUrl, feed, episodeGuid: null };
-  }
+    if (match && (showName || match.score >= 0.8)) return { episodeGuid: match.guid };
+    return showName ? { episodeGuid: null } : null;
+  });
+  if (winner) return winner;
   // Every matched feed failed to load: that is a fetch problem, not proof that the show is exclusive.
-  if (feedFailures > 0 && feedFailures === candidates.length) throw new SpotifyLookupError(UNREACHABLE_FEED, 502);
+  if (failures > 0 && failures === candidates.length) throw new SpotifyLookupError(UNREACHABLE_FEED, 502);
   return null;
 }
 

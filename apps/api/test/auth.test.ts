@@ -66,4 +66,25 @@ describe("auth", () => {
     const cleared = res.cookies.find((c) => c.name === "hype_session");
     expect(cleared?.value).toBe("");
   });
+
+  it("users without a password hash (legacy Google-only accounts) get the generic 401 and never log in", async () => {
+    await ctx.client.query("insert into users (email, password_hash) values ('legacy@example.com', null)");
+    const gone = await ctx.app.inject({ method: "POST", url: "/auth/login", payload: { email: "nobody@example.com", password: "supersecret1" } });
+    for (const password of ["supersecret1", "dummy-password-for-timing", "12345678"]) {
+      const res = await ctx.app.inject({ method: "POST", url: "/auth/login", payload: { email: "legacy@example.com", password } });
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: "Invalid email or password" });
+      expect(res.cookies.some((c) => c.name === "hype_session")).toBe(false);
+    }
+    expect(gone.json()).toEqual({ error: "Invalid email or password" });
+  });
+
+  it("has no Google login: routes are 404 and the users table has no google columns", async () => {
+    for (const url of ["/auth/google", "/auth/google/callback?code=a&state=b"]) {
+      const res = await ctx.app.inject({ method: "GET", url });
+      expect(res.statusCode).toBe(404);
+    }
+    const cols = await ctx.client.query<{ column_name: string }>("select column_name from information_schema.columns where table_name = 'users'");
+    expect(cols.rows.map((r) => r.column_name).sort()).toEqual(["created_at", "email", "id", "password_hash"]);
+  });
 });

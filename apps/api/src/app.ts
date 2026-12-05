@@ -6,7 +6,7 @@ import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import type { Storage } from "./clips/storage.js";
 import type { Db } from "./db/client.js";
-import type { GoogleOptions } from "./lib/google.js";
+import type { ResolveTimeouts } from "./lib/resolve.js";
 import type { FetchFeed } from "./lib/rss.js";
 import { execYtDlp, type YtDlpRunner } from "./lib/youtube.js";
 import { authRoutes } from "./routes/auth.js";
@@ -41,8 +41,10 @@ export interface AppOptions {
   metricsToken?: string | null;
   /** USD per transcribed audio minute, used for the cost estimate in /metrics. */
   costPerAudioMinute?: number;
-  /** Google login; the routes answer 404 when absent. */
-  google?: GoogleOptions | null;
+  /** Overall deadline for POST /import resolution, in ms (default 8000). */
+  importDeadlineMs?: number;
+  /** Per-hop timeouts of the Spotify/iTunes/feed lookups, in ms (defaults 4000/4000/6000). */
+  resolveTimeouts?: Partial<ResolveTimeouts>;
 }
 
 export interface RateLimitOptions {
@@ -68,7 +70,8 @@ declare module "fastify" {
     storage: Storage;
     secureCookies: boolean;
     webOrigin: string;
-    google: GoogleOptions | null;
+    importDeadlineMs: number;
+    resolveTimeouts: Partial<ResolveTimeouts>;
     /** Per-route rate limit config for `config.rateLimit`. */
     routeLimit: (kind: "auth" | "write") => RouteRateLimit;
     requireUser: (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
@@ -98,11 +101,12 @@ export async function buildApp(opts: AppOptions) {
   app.decorate("storage", opts.storage);
   app.decorate("secureCookies", opts.secureCookies);
   app.decorate("webOrigin", opts.webOrigin);
-  app.decorate("google", opts.google ?? null);
+  app.decorate("importDeadlineMs", opts.importDeadlineMs ?? 8000);
+  app.decorate("resolveTimeouts", opts.resolveTimeouts ?? {});
 
   await app.register(cors, { origin: opts.webOrigin, credentials: true });
-  // The secret only signs the short-lived Google state cookie; the session JWT cookie is verified by @fastify/jwt.
-  await app.register(cookie, { secret: opts.jwtSecret });
+  // Only parses cookies; the session JWT cookie is verified by @fastify/jwt.
+  await app.register(cookie);
   // A JSON API: no scripts or framing. Media is loaded by the web app from another origin,
   // so the resource policy must be cross-origin (cors still decides who can read responses).
   await app.register(helmet, {

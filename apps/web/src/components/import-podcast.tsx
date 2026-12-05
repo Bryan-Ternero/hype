@@ -67,7 +67,7 @@ export function ImportPodcast() {
               disabled={pending}
               className="rounded-lg bg-fuchsia-600 px-4 font-medium hover:bg-fuchsia-500 disabled:opacity-50"
             >
-              {pending ? "Importing…" : "Import"}
+              {pending ? "Resolving link…" : "Import"}
             </button>
           </form>
         ) : user === null ? (
@@ -78,6 +78,11 @@ export function ImportPodcast() {
             to import a podcast.
           </p>
         ) : null}
+        {pending && (
+          <p role="status" className="mt-3 text-sm text-white/60">
+            Resolving link… (up to ~10 s, longer if the server is waking up)
+          </p>
+        )}
         {status && (
           <p role="status" className={`mt-3 text-sm ${status.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}>
             {status.text}

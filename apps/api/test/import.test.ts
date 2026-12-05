@@ -99,6 +99,7 @@ function fakeWeb(opts: { showTitle?: string; episodeTitle?: string; itunes?: unk
       if (url.startsWith("https://open.spotify.com/oembed")) {
         return opts.episodeTitle ? json({ title: opts.episodeTitle }) : new Response("nope", { status: 404 });
       }
+      if (url.startsWith("https://open.spotify.com/embed/show/")) return new Response("nope", { status: 404 }); // falls back to the show page
       if (url.startsWith("https://open.spotify.com/show/")) {
         return opts.showTitle ? new Response(`<meta property="og:title" content="${opts.showTitle}"/>`, { status: 200 }) : new Response("nope", { status: 404 });
       }
@@ -179,9 +180,10 @@ describe("POST /import", () => {
       expect(body).toMatchObject({ kind: "spotify", podcast: { title: "Dev Talks", feedUrl: FEED_URL }, episodesImported: 2 });
       expect(body).not.toHaveProperty("episodeId");
       expect(ctx.fetched).toEqual([FEED_URL]);
-      expect(web.requests[0]).toBe(`https://open.spotify.com/show/${SHOW}`);
-      expect(web.requests[1]).toContain("https://itunes.apple.com/search?media=podcast");
-      expect(web.requests[1]).toContain("term=Dev%20Talks");
+      expect(web.requests[0]).toBe(`https://open.spotify.com/embed/show/${SHOW}`);
+      expect(web.requests[1]).toBe(`https://open.spotify.com/show/${SHOW}`);
+      expect(web.requests[2]).toContain("https://itunes.apple.com/search?media=podcast");
+      expect(web.requests[2]).toContain("term=Dev%20Talks");
       expect((await post(ctx, cookie, `spotify:show:${SHOW}`)).statusCode).toBe(200);
       expect(await count(ctx, "podcasts")).toBe(1);
     });

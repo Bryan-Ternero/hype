@@ -27,7 +27,6 @@ Render free limits that shaped this setup:
 | `DATABASE_URL` | Neon console → your project → **Connect** button → enable **Connection pooling** (pooled host, `-pooler` in the name) → copy the connection string (it ends with `?sslmode=require`) |
 | `JWT_SECRET` | Any 64 random characters. Generate with `openssl rand -hex 32`, or on PowerShell: `-join ((48..57)+(97..102) \| Get-Random -Count 64 \| % {[char]$_})` |
 | `GROQ_API_KEY` | <https://console.groq.com/keys> → **Create API Key** |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google Cloud OAuth client (see README, Google login). Leave empty to disable "Continue with Google". Redirect URI to register: `https://hype-three-dun.vercel.app/api/auth/google/callback` |
 
 7. Click **Deploy Blueprint**. The first build takes several minutes (Docker image with ffmpeg and yt-dlp).
 8. Open the service → copy its URL (shown under the name, e.g. `https://hype-api.onrender.com`; if the name was taken Render adds a suffix, use the real URL).

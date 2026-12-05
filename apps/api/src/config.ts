@@ -22,8 +22,6 @@ export interface Config {
   metricsEnabled: boolean;
   metricsToken: string | null;
   costPerAudioMinute: number;
-  /** Null when GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are not both set. */
-  google: { clientId: string; clientSecret: string; publicApiUrl: string } | null;
 }
 
 const GROQ_URL = "https://api.groq.com/openai/v1";
@@ -59,10 +57,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     metricsEnabled: !production || Boolean(env.METRICS_TOKEN),
     metricsToken: env.METRICS_TOKEN || null,
     costPerAudioMinute: Number(env.COST_PER_AUDIO_MINUTE ?? 0.006),
-    google:
-      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
-        ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, publicApiUrl: env.PUBLIC_API_URL || "http://localhost:4000" }
-        : null,
     // Default: <repo>/storage (this file lives in apps/api/src).
     ytdlpPath: env.YTDLP_PATH || "yt-dlp",
     storageDriver,

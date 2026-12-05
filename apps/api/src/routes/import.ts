@@ -1,9 +1,9 @@
-import { eq, and } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { episodes, podcasts } from "../db/schema.js";
 import { storeFeed } from "../lib/import-feed.js";
-import { classifyUrl, resolveSpotify, SPOTIFY_EXCLUSIVE_MESSAGE, SpotifyLookupError } from "../lib/resolve.js";
+import { abortable, classifyUrl, newTrace, RESOLVE_TIMEOUT_MESSAGE, ResolveTimeoutError, resolveSpotify, SPOTIFY_EXCLUSIVE_MESSAGE, SpotifyLookupError } from "../lib/resolve.js";
 import { FeedError } from "../lib/rss.js";
 import { fetchYouTubeVideo, watchUrl, YouTubeLookupError } from "../lib/youtube.js";
 import { enqueueTranscription } from "../transcription/transcribe-job.js";
@@ -18,12 +18,27 @@ export const importRoutes: FastifyPluginAsync = async (app) => {
     if (link.kind === "invalid") return reply.code(400).send({ error: link.error });
     const userId = req.user.sub;
 
+    const started = Date.now();
+    // One deadline for the whole resolution; aborting it cancels in-flight hops.
+    const deadline = AbortSignal.timeout(app.importDeadlineMs);
+    const trace = newTrace();
+    /** Structured failure log (also feeds the future admin panel): no secrets, no URLs. */
+    const failWith = (status: number, error: string, extra: Record<string, unknown> = {}) => {
+      app.log.warn(
+        { kind: link.kind, status, stage: trace.stage, upstreamStatus: trace.upstreamStatus, parsedName: trace.parsedName, candidateCount: trace.candidateCount, elapsedMs: Date.now() - started, ...extra },
+        "import resolve failed",
+      );
+      return reply.code(status).send({ error });
+    };
+
     if (link.kind === "rss") {
+      trace.stage = "feed";
       let feed;
       try {
-        feed = await app.fetchFeed(link.url);
+        feed = await abortable(app.fetchFeed(link.url, { signal: deadline }), deadline);
       } catch (err) {
-        if (err instanceof FeedError) return reply.code(422).send({ error: "Could not read RSS feed" });
+        if (deadline.aborted) return failWith(504, RESOLVE_TIMEOUT_MESSAGE);
+        if (err instanceof FeedError) return failWith(422, "Could not read RSS feed");
         throw err;
       }
       const result = await storeFeed(app.db, link.url, feed, userId);
@@ -31,18 +46,34 @@ export const importRoutes: FastifyPluginAsync = async (app) => {
     }
 
     if (link.kind === "spotify") {
+      // A show pasted before is answered from the database: no network at all.
+      if (link.type === "show") {
+        const [known] = await app.db.select().from(podcasts).where(eq(podcasts.spotifyId, link.id)).limit(1);
+        if (known) {
+          const [{ n }] = await app.db.select({ n: count() }).from(episodes).where(eq(episodes.podcastId, known.id));
+          return reply.code(200).send({ kind: "spotify", podcast: known, episodesImported: n });
+        }
+      }
       let resolved;
       try {
-        resolved = await resolveSpotify(link, { fetch: app.httpFetch, fetchFeed: app.fetchFeed });
+        resolved = await resolveSpotify(link, { fetch: app.httpFetch, fetchFeed: app.fetchFeed, signal: deadline, trace, timeouts: app.resolveTimeouts });
       } catch (err) {
+        if (err instanceof ResolveTimeoutError) return failWith(504, RESOLVE_TIMEOUT_MESSAGE);
         if (err instanceof SpotifyLookupError) {
-          if (err.status === 502) req.log.warn({ err: err.cause instanceof Error ? err.cause.message : err.message }, "spotify lookup failed");
-          return reply.code(err.status).send({ error: err.message });
+          return failWith(err.status, err.message, err.cause instanceof Error ? { cause: err.cause.message } : {});
         }
         throw err;
       }
-      if (!resolved) return reply.code(422).send({ error: SPOTIFY_EXCLUSIVE_MESSAGE });
+      if (!resolved) return failWith(422, SPOTIFY_EXCLUSIVE_MESSAGE);
       const result = await storeFeed(app.db, resolved.feedUrl, resolved.feed, userId);
+      if (link.type === "show") {
+        // Remember the show id so the next paste is instant. Best effort: never fail the import over the cache.
+        try {
+          await app.db.update(podcasts).set({ spotifyId: link.id }).where(and(eq(podcasts.id, result.podcast.id), isNull(podcasts.spotifyId)));
+        } catch (err) {
+          app.log.warn({ err: err instanceof Error ? err.message : String(err) }, "could not cache spotify id");
+        }
+      }
       let episodeId: string | undefined;
       if (resolved.episodeGuid) {
         const [row] = await app.db

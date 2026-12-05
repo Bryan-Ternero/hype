@@ -22,7 +22,8 @@ export interface ParsedFeed {
   episodes: ParsedEpisode[];
 }
 
-export type FetchFeed = (url: string) => Promise<ParsedFeed>;
+/** `signal` (optional) aborts the download, e.g. when an import deadline expires. */
+export type FetchFeed = (url: string, opts?: { signal?: AbortSignal }) => Promise<ParsedFeed>;
 
 type Item = { guid?: string; title?: string; contentSnippet?: string; enclosure?: { url?: string }; isoDate?: string; itunes?: { duration?: string } };
 const parser = new Parser<Record<string, unknown>, Item>();
@@ -122,14 +123,15 @@ export async function assertPublicHttpUrl(url: URL): Promise<void> {
 }
 
 // Known limitation: DNS rebinding between lookup and fetch is not prevented (portfolio scope).
-export const fetchFeed: FetchFeed = async (rawUrl) => {
+export const fetchFeed: FetchFeed = async (rawUrl, opts) => {
+  const signal = () => (opts?.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000));
   let url = new URL(rawUrl);
   let res: Response | undefined;
   // Follow redirects manually so every hop passes the SSRF guard.
   for (let hop = 0; hop <= 3; hop++) {
     await assertPublicHttpUrl(url);
     try {
-      res = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: "manual", headers: { "user-agent": "HypeBot/0.1" } });
+      res = await fetch(url, { signal: signal(), redirect: "manual", headers: { "user-agent": "HypeBot/0.1" } });
     } catch {
       throw new FeedError("Could not read RSS feed");
     }

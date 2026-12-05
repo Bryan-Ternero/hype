@@ -57,9 +57,7 @@ Configuration is read from environment variables. Each one has a default for loc
 | `METRICS_TOKEN` | — | When set, `GET /metrics` requires `Authorization: Bearer <token>`; otherwise it is public |
 | `COST_PER_AUDIO_MINUTE` | `0.006` | USD per transcribed minute, used for the cost estimate in `/metrics` |
 | `TRUST_PROXY` | unset | Number of reverse-proxy hops in front of the API (usually `1`), so rate limits use the real client IP. Never set it when the API is reachable directly |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | — | Enable "Continue with Google" (both required; otherwise `/auth/google` is `404`). Setup: [docs/google-login.md](docs/google-login.md) |
 | `YTDLP_PATH` | `yt-dlp` | Path of the `yt-dlp` executable used for YouTube links. The Docker image ships it at `/usr/local/bin/yt-dlp`. Locally on Windows: `winget install yt-dlp` (it also needs `ffmpeg`) |
-| `PUBLIC_API_URL` | `http://localhost:4000` | Browser-visible API base used to build the Google `redirect_uri` (`<PUBLIC_API_URL>/auth/google/callback`); in production `https://<project>.vercel.app/api` |
 | `PIPER_PATH` | `piper` | Piper TTS executable used for clip dubbing. The Docker image ships it at `/opt/piper/piper` |
 | `PIPER_VOICES_DIR` | `<repo>/storage/piper-voices` | Folder with the voice models (`<voice>.onnx` + `<voice>.onnx.json`). Docker: `/opt/piper/voices` |
 | `DUB_DUCK_ORIGINAL` | `true` | Keep the original clip audio at ~10% volume under the dubbed voice; `false` gives the synthetic voice alone |
@@ -120,9 +118,7 @@ API tests run against [PGlite](https://pglite.dev), a real Postgres compiled to 
 | POST | `/auth/register` | — | `{email, password(min 8)}` → `201`, sets the `hype_session` httpOnly cookie. `409` if the email already exists |
 | POST | `/auth/login` | — | `200`, or `401 {"error":"Invalid email or password"}` |
 | POST | `/auth/logout` | — | `204`, clears the cookie |
-| GET | `/auth/me` | ✓ | Current user (`id`, `email`, `name`, `avatarUrl`), or `401` |
-| GET | `/auth/google` | — | `302` to Google (OAuth code + PKCE); `404 {"error":"Google login is not configured"}` when unset |
-| GET | `/auth/google/callback` | — | Completes Google login, sets the session and redirects to the web app (`/login?error=google` on failure) |
+| GET | `/auth/me` | ✓ | Current user (`id`, `email`, `createdAt`), or `401` |
 | POST | `/import` | ✓ | `{url}` — paste an RSS, Spotify or YouTube link (see [Supported links](#supported-links)). Returns `{kind: "rss"\|"spotify"\|"youtube", podcast, episodeId?, experimental?}`; `201` new / `200` refreshed; `400` unsupported link; `422` unreadable link or Spotify exclusive. Same rate limit as `POST /podcasts` |
 | POST | `/podcasts` | ✓ | `{feedUrl}` imports the feed (`201`) or refreshes it (`200`). `422 {"error":"Could not read RSS feed"}` |
 | GET | `/podcasts` | — | Podcasts with `episodeCount` |
